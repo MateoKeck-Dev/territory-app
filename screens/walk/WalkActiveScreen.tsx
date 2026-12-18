@@ -137,15 +137,18 @@ function DevSimulator() {
   const { colors, fontSizes } = useTheme();
   const [busy, setBusy] = useState(false);
   const [legs, setLegs] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
 
   async function simulate() {
     setBusy(true);
+    setNote(null);
     try {
-      const here = await Location.getLastKnownPositionAsync();
+      const here = await Location.getLastKnownPositionAsync().catch(() => null);
       const from = here ? { lat: here.coords.latitude, lng: here.coords.longitude } : undefined;
       // Turn 90° each leg so a few taps walk a loop through new tiles.
-      await simulateWalking(400, (legs % 4) * 90, from);
-      setLegs((n) => n + 1);
+      const ran = await simulateWalking(400, (legs % 4) * 90, from);
+      if (ran) setLegs((n) => n + 1);
+      else setNote('No location yet to start from. Wait for a GPS fix, then try again.');
     } finally {
       setBusy(false);
     }
@@ -154,7 +157,7 @@ function DevSimulator() {
   return (
     <View style={{ alignItems: 'center', gap: 4 }}>
       <Button label="Simulate 400 m (dev)" variant="ghost" loading={busy} disabled={busy} onPress={simulate} />
-      <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>Development builds only</Text>
+      <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>{note ?? 'Development builds only'}</Text>
     </View>
   );
 }
