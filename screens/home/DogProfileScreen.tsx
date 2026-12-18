@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -13,6 +15,7 @@ import { rareItemImage } from '../../lib/itemImages';
 import { deleteDogPhoto, pickDogPhoto } from '../../lib/social/dogPhoto';
 import { sanitizeName } from '../../lib/social/friendCards';
 import { useTheme } from '../../lib/theme';
+import type { AppStackParamList } from '../../navigation/types';
 
 function dayLabel(ms: number): string {
   const d = new Date(ms);
@@ -31,6 +34,7 @@ function dayLabel(ms: number): string {
 export function DogProfileScreen() {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog, updateDog } = useDog();
+  const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
@@ -140,14 +144,21 @@ export function DogProfileScreen() {
       )}
       {walks.map((walk) =>
         walk.summary ? (
-          <Card key={walk.id} style={styles.walkRow}>
-            <Text style={{ color: colors.text, fontWeight: fontWeights.bold }}>{dayLabel(walk.startedAt)}</Text>
-            <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
-              {formatMinutes(walk.summary.durationMs)} · {formatDistance(walk.summary.countedDistanceM)} ·{' '}
-              {walk.summary.rewards.bones} bones
-              {walk.rareItemIds.length > 0 ? ` · ${walk.rareItemIds.length} rare` : ''}
-            </Text>
-          </Card>
+          <Pressable
+            key={walk.id}
+            accessibilityRole="button"
+            accessibilityHint="Opens this walk's recap"
+            onPress={() => rootNavigation.navigate('WalkFlow', { screen: 'WalkRecap', params: { walkId: walk.id } })}
+          >
+            <Card style={styles.walkRow}>
+              <Text style={{ color: colors.text, fontWeight: fontWeights.bold }}>{dayLabel(walk.startedAt)}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
+                {formatMinutes(walk.summary.durationMs)} · {formatDistance(walk.summary.countedDistanceM)} ·{' '}
+                {walk.summary.rewards.bones} bones
+                {walk.rareItemIds.length > 0 ? ` · ${walk.rareItemIds.length} rare` : ''}
+              </Text>
+            </Card>
+          </Pressable>
         ) : null,
       )}
     </ScreenContainer>
