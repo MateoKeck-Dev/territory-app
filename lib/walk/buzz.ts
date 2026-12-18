@@ -18,8 +18,12 @@ const NOTIFICATION_ID = 'walk-buzz';
 
 let lastBuzzAt = 0;
 
-/** Call once before a walk starts (asks for notification permission). */
-export async function prepareBuzz(): Promise<void> {
+/**
+ * Call once before a walk starts (asks for notification permission).
+ * Returns false if buzzes can't reach a locked phone because
+ * notifications are off. The walk still counts either way.
+ */
+export async function prepareBuzz(): Promise<boolean> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: 'Walk buzzes',
@@ -31,11 +35,12 @@ export async function prepareBuzz(): Promise<void> {
     });
   }
   const current = await Notifications.getPermissionsAsync();
-  if (!current.granted && current.canAskAgain) {
-    await Notifications.requestPermissionsAsync({
-      ios: { allowAlert: true, allowSound: true, allowBadge: false },
-    });
-  }
+  if (current.granted) return true;
+  if (!current.canAskAgain) return false;
+  const asked = await Notifications.requestPermissionsAsync({
+    ios: { allowAlert: true, allowSound: true, allowBadge: false },
+  });
+  return asked.granted;
 }
 
 const MESSAGES: Record<Exclude<TileVisitKind, 'plain'>, { title: string; body: string }> = {
