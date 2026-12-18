@@ -33,7 +33,7 @@ import type { FriendCard } from '../lib/social/friendCards';
  * back to the foreground (the background walk task writes while no
  * screen is listening).
  */
-function useSaveDataQuery<T>(read: () => T): [T, () => void] {
+function useSaveDataQuery<T>(read: () => T): T {
   const [value, setValue] = useState<T>(read);
   const refresh = useCallback(() => setValue(read()), [read]);
 
@@ -49,7 +49,7 @@ function useSaveDataQuery<T>(read: () => T): [T, () => void] {
     };
   }, [refresh]);
 
-  return [value, refresh];
+  return value;
 }
 
 /** Friends saved on this phone (refreshed from the server when online). */
@@ -58,7 +58,7 @@ export function useFriends(): FriendCard[] {
 }
 
 export function useWallet(): Wallet {
-  return useSaveDataQuery(getWallet)[0];
+  return useSaveDataQuery(getWallet);
 }
 
 /** What's placed in the den, and owned den items waiting to be placed. */
@@ -85,14 +85,17 @@ export function useWalkQuestRewards(walkId: string): PaidReward[] {
 }
 
 export function useRareItems(): RareItemRow[] {
-  return useSaveDataQuery(getRareItems)[0];
+  return useSaveDataQuery(getRareItems);
 }
 
 const readActiveMarks = () => getMarkedTiles(Date.now() - MARK_LIFETIME_MS);
 
 /** Tiles with one of this dog's marks that hasn't faded yet. */
 export function useActiveMarks(): TileState[] {
-  const [marks, refresh] = useSaveDataQuery(readActiveMarks);
+  // Bumping `expired` gives a new reader, which makes the query re-read.
+  const [expired, setExpired] = useState(0);
+  const read = useCallback(() => readActiveMarks(), [expired]); // eslint-disable-line react-hooks/exhaustive-deps
+  const marks = useSaveDataQuery(read);
 
   // Marks fade with time, not only when save data changes: re-read when the
   // oldest one expires so counts and the map stay right on an open screen.
@@ -101,9 +104,9 @@ export function useActiveMarks(): TileState[] {
     for (const m of marks) if (m.markedAt !== null && m.markedAt < oldest) oldest = m.markedAt;
     if (!Number.isFinite(oldest)) return;
     const wait = Math.max(1000, Math.min(oldest + MARK_LIFETIME_MS - Date.now() + 1000, 2 ** 31 - 1));
-    const timer = setTimeout(refresh, wait);
+    const timer = setTimeout(() => setExpired((n) => n + 1), wait);
     return () => clearTimeout(timer);
-  }, [marks, refresh]);
+  }, [marks]);
 
   return marks;
 }
@@ -116,7 +119,7 @@ export function useRecentWalks(): SavedWalk[] {
 }
 
 export function useActiveWalk(): SavedWalk | null {
-  return useSaveDataQuery(getActiveWalk)[0];
+  return useSaveDataQuery(getActiveWalk);
 }
 
 /** A finished (or active) walk and its route, for the recap screen. */
@@ -125,7 +128,7 @@ export function useWalk(walkId: string | null): { walk: SavedWalk | null; route:
     () => (walkId ? { walk: getWalk(walkId), route: getRoute(walkId) } : { walk: null, route: [] }),
     [walkId],
   );
-  return useSaveDataQuery(read)[0];
+  return useSaveDataQuery(read);
 }
 
 /** Re-renders every `intervalMs` so live walk numbers stay fresh while the screen is on. */
