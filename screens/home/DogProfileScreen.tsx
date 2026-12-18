@@ -7,7 +7,7 @@ import { Card } from '../../components/Card';
 import { DogAvatar } from '../../components/DogAvatar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useDog } from '../../hooks/useDog';
-import { useRareItems, useRecentWalks, useWardrobe } from '../../hooks/useSaveData';
+import { useRareItems, useRecentWalks, useTicker, useWardrobe } from '../../hooks/useSaveData';
 import { rareItemName } from '../../lib/game/rareItems';
 import { formatDistance, formatMinutes } from '../../lib/format';
 import { rareItemImage } from '../../lib/itemImages';
@@ -30,6 +30,8 @@ function dayLabel(ms: number): string {
 export function DogProfileScreen() {
   const { colors, fontSizes, fontWeights } = useTheme();
   const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  // Re-render each minute so "Today" and "Yesterday" stay right past midnight.
+  useTicker(60 * 1000);
   const { dog } = useDog();
   const rareItems = useRareItems();
   const { equipped } = useWardrobe();

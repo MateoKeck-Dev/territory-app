@@ -81,13 +81,24 @@ async function ingest(locations: Location.LocationObject[]): Promise<void> {
   let progress = walk.progress;
   const points: { lat: number; lng: number; t: number; tooFast: boolean }[] = [];
   const kinds: TileVisitKind[] = [];
+  let stale = false;
   for (const fix of fixes) {
+    // Checked fix by fix, so a forgotten walk ends at the stop even if the
+    // same batch goes on to a drive the next morning.
+    if (isStale(walk.startedAt, progress, fix.t)) {
+      stale = true;
+      break;
+    }
     const outcome = processFix(progress, fix, getTile, savedPrivacyCenters);
-    progress = outcome.progress;
+    progress = { ...outcome.progress, lastSeenAt: fix.t };
     if (outcome.accepted) {
       points.push({ lat: fix.lat, lng: fix.lng, t: fix.t, tooFast: outcome.tooFast });
     }
     for (const v of outcome.newVisits) kinds.push(v.kind);
+    if (isStale(walk.startedAt, progress, fix.t)) {
+      stale = true;
+      break;
+    }
   }
   // Save even when no fix was accepted: standing still still moves the
   // speed reference, and losing that between batches would let a long
@@ -96,11 +107,7 @@ async function ingest(locations: Location.LocationObject[]): Promise<void> {
     saveWalkProgress(walk.id, progress, points);
     await buzzFor(kinds);
   }
-
-  const latest = fixes.length > 0 ? fixes[fixes.length - 1].t : 0;
-  if (latest > 0 && isStale(walk.startedAt, progress, latest)) {
-    await autoEnd();
-  }
+  if (stale) await autoEnd();
 }
 
 /** When the dog last clearly moved (or the walk started, if it never did). */
@@ -108,8 +115,19 @@ function lastMovedAt(startedAt: number, progress: WalkProgress): number {
   return progress.last?.t ?? startedAt;
 }
 
+/**
+ * Whether the walk looks forgotten. Two kinds of evidence count:
+ * - good fixes that kept coming with the dog standing in one place
+ *   (speedRef moves on accurate fixes only, even when standing still);
+ * - the phone sending nothing at all for that long (iOS suspended it).
+ * A long run of poor-accuracy fixes is neither: the walker may still be
+ * walking, so the walk carries on until GPS recovers.
+ */
 function isStale(startedAt: number, progress: WalkProgress, now: number): boolean {
-  return now - lastMovedAt(startedAt, progress) >= AUTO_END_AFTER_STILL_MS;
+  const movedAt = lastMovedAt(startedAt, progress);
+  const stillFor = (progress.speedRef?.t ?? movedAt) - movedAt;
+  const quietFor = now - Math.max(movedAt, progress.lastSeenAt ?? 0, progress.speedRef?.t ?? 0);
+  return stillFor >= AUTO_END_AFTER_STILL_MS || quietFor >= AUTO_END_AFTER_STILL_MS;
 }
 
 /** Ends a forgotten walk as of the last time the dog moved. Runs inside the queue. */
@@ -118,8 +136,19 @@ async function autoEnd(): Promise<string | null> {
   if (!walk) return null;
   await stopTracking();
   await clearBuzz();
-  const id = finishWalk(walk, lastMovedAt(walk.startedAt, walk.progress));
-  await notifyWalkAutoEnded();
+  let id: string | null;
+  try {
+    id = finishWalk(walk, lastMovedAt(walk.startedAt, walk.progress));
+  } catch (err) {
+    // Not saved, so the walk is still active: keep tracking it rather
+    // than leave it stopped. The next batch or app start tries again.
+    if (getActiveWalk()?.id === walk.id) {
+      await ensureTracking().catch((e) => console.warn('[walk] could not resume tracking:', e));
+    }
+    throw err;
+  }
+  // Only tell the walker if this call is the one that saved it.
+  if (id) await notifyWalkAutoEnded();
   return id;
 }
 
@@ -162,7 +191,9 @@ let starting: Promise<StartWalkResult> | null = null;
  */
 export function startWalk(): Promise<StartWalkResult> {
   if (!starting) {
-    starting = startOrResume().finally(() => {
+    // Wait for any automatic end still stopping location, so a new walk
+    // never mistakes the old walk's tracking for its own.
+    starting = queue.then(startOrResume).finally(() => {
       starting = null;
     });
   }
@@ -249,10 +280,22 @@ export async function stopStrayTracking(): Promise<void> {
  */
 export async function endWalk(): Promise<string | null> {
   await stopTracking();
-  // Let any batch already delivered finish before scoring.
-  await queue;
-  await clearBuzz();
+  // Run in the queue, after any batch already delivered, so End and an
+  // automatic end can never settle the same walk at the same time.
+  let result: { id: string | null } | { error: unknown } = { id: null };
+  await enqueue(async () => {
+    try {
+      result = { id: await settleEnd() };
+    } catch (error) {
+      result = { error };
+    }
+  });
+  if ('error' in result) throw result.error;
+  return result.id;
+}
 
+async function settleEnd(): Promise<string | null> {
+  await clearBuzz();
   const walk = getActiveWalk();
   if (!walk) return null;
   try {
@@ -265,7 +308,8 @@ export async function endWalk(): Promise<string | null> {
   }
 }
 
-function finishWalk(walk: SavedWalk, endedAt: number): string {
+/** Settles the walk. Returns its id, or null if it had already been settled. */
+function finishWalk(walk: SavedWalk, endedAt: number): string | null {
   const wallet = getWallet();
   const walkDay = localDayKey(walk.startedAt);
   const last = walk.progress.last;
@@ -277,13 +321,13 @@ function finishWalk(walk: SavedWalk, endedAt: number): string {
     rareProgress: wallet.rareProgress,
   });
   const rareItemIds = pickRareItems(summary.rewards.rareItems, walk.startedAt);
-  if (completeWalk({ walkId: walk.id, progress: walk.progress, summary, end, rareItemIds, walkDay })) {
-    // Quests and achievements this walk finished, paid now so the recap shows them.
-    try {
-      settleQuests(endedAt, walk.id);
-    } catch (err) {
-      console.warn('[walk] could not settle quests:', err);
-    }
+  const saved = completeWalk({ walkId: walk.id, progress: walk.progress, summary, end, rareItemIds, walkDay });
+  if (!saved) return null;
+  // Quests and achievements this walk finished, paid now so the recap shows them.
+  try {
+    settleQuests(endedAt, walk.id);
+  } catch (err) {
+    console.warn('[walk] could not settle quests:', err);
   }
   return walk.id;
 }
@@ -304,12 +348,12 @@ export async function simulateWalking(
   meters: number,
   bearingDeg: number,
   from?: { lat: number; lng: number },
-): Promise<void> {
-  if (!__DEV__) return;
+): Promise<boolean> {
+  if (!__DEV__) return false;
   const walk = getActiveWalk();
-  if (!walk) return;
+  if (!walk) return false;
   const origin = walk.progress.last ?? from;
-  if (!origin) return;
+  if (!origin) return false;
   const t0 = Math.max(Date.now(), (walk.progress.last?.t ?? 0) + 10000);
   const rad = (bearingDeg * Math.PI) / 180;
   const stepM = 14; // 10 s at walking pace
@@ -331,4 +375,5 @@ export async function simulateWalking(
     });
   }
   await enqueue(() => ingest(locations));
+  return true;
 }
