@@ -263,6 +263,8 @@ function PlacedItem({
         accessible={editing}
         accessibilityRole={editing ? 'button' : undefined}
         accessibilityLabel={editing ? `Select ${placement.itemId.replace(/-/g, ' ')}` : undefined}
+        // Screen readers activate instead of touching, which the drag responder never sees.
+        onAccessibilityTap={editing ? () => onSelect?.(placement.instanceKey) : undefined}
         style={[
           box,
           drag && { transform: [{ translateX: drag.dx }, { translateY: drag.dy }], opacity: 0.85, zIndex: 10 },
