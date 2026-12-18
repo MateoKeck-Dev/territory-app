@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Text } from 'react-native';
+import { Text, AppState } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -43,8 +43,15 @@ export function MainTabs() {
         if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
         else stopStrayTracking().catch(() => {});
       });
+    // Coming back to an app that stayed open in the background: iOS may
+    // have stopped sending locations, so check for a forgotten walk here too.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      endStaleWalk().catch((err) => console.warn('[walk] could not check for a forgotten walk:', err));
+    });
     return () => {
       cancelled = true;
+      appState.remove();
     };
   }, [rootNavigation]);
 

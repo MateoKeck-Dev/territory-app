@@ -8,7 +8,7 @@ import { Button } from '../../components/Button';
 import { DogPortrait } from '../../components/DogPortrait';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useDog } from '../../hooks/useDog';
-import { useRareItems, useRecentWalks, useWardrobe } from '../../hooks/useSaveData';
+import { useRareItems, useRecentWalks, useTicker, useWardrobe } from '../../hooks/useSaveData';
 import { rareItemName } from '../../lib/game/rareItems';
 import { formatDistance, formatMinutes } from '../../lib/format';
 import { rareItemImage } from '../../lib/itemImages';
@@ -35,6 +35,8 @@ export function DogProfileScreen() {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog, updateDog } = useDog();
   const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  // Re-render each minute so "Today" and "Yesterday" stay right past midnight.
+  useTicker(60 * 1000);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
