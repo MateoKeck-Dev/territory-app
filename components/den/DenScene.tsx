@@ -264,7 +264,9 @@ function PlacedItem({
         accessibilityRole={editing ? 'button' : undefined}
         accessibilityLabel={editing ? `Select ${placement.itemId.replace(/-/g, ' ')}` : undefined}
         // Screen readers activate instead of touching, which the drag responder
-        // never sees. The 'activate' action is VoiceOver's and TalkBack's double tap.
+        // never sees. VoiceOver's double tap calls onAccessibilityTap (iOS only);
+        // TalkBack's sends the 'activate' action. Selecting twice is harmless.
+        onAccessibilityTap={editing ? () => onSelect?.(placement.instanceKey) : undefined}
         accessibilityActions={editing ? [{ name: 'activate' }] : undefined}
         onAccessibilityAction={
           editing
