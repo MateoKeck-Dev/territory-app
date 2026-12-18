@@ -15,6 +15,8 @@ export type HomeStackParamList = {
   DogProfile: undefined;
   Store: { tab?: 'den' | 'outfits' } | undefined;
   Wardrobe: undefined;
+  /** Adds an email to the guest account, from the dog's profile. */
+  SaveAccount: undefined;
 };
 
 export type PlayStackParamList = {
@@ -26,10 +28,12 @@ export type QuestsStackParamList = {
   QuestsMain: { tab?: 'quests' | 'achievements' } | undefined;
 };
 
-export type SocialStackParamList = {
-  SocialMain: undefined;
-  FriendHouse: { friendId: string };
-  AddFriends: undefined;
+export type FriendsStackParamList = {
+  FriendsMain: undefined;
+  /** Visiting a friend's den. The name shows while it loads. */
+  FriendDen: { dogId: string; dogName?: string };
+  /** Opened from a friend link: territoryapp://friend/<code>. */
+  AddFriend: { code: string };
 };
 
 export type MainTabParamList = {
@@ -37,7 +41,7 @@ export type MainTabParamList = {
   Play: undefined;
   Walk: undefined;
   Quests: undefined;
-  Social: undefined;
+  Friends: NavigatorScreenParams<FriendsStackParamList> | undefined;
 };
 
 export type WalkStackParamList = {
@@ -47,7 +51,7 @@ export type WalkStackParamList = {
 };
 
 export type AppStackParamList = {
-  MainTabs: undefined;
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   /** Opens on Start (or Active mid-walk); pass a screen to open a saved walk's recap. */
   WalkFlow: NavigatorScreenParams<WalkStackParamList> | undefined;
 };

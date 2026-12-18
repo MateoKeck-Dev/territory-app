@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import Storage from 'expo-sqlite/kv-store';
 
 import { mockDog, type DogProfile } from '../mocks/dog';
+import { sweepDogPhotos } from '../lib/social/dogPhoto';
 
 type GameData = {
   dog: DogProfile;
@@ -23,11 +24,16 @@ const ONBOARDED_KEY = 'territory.hasOnboarded';
 
 /** Reads a saved JSON value, falling back if it's missing or unreadable. */
 function loadSaved<T>(key: string, fallback: T): T {
+  return readSaved(key, fallback).value;
+}
+
+/** Like loadSaved, and says whether the value really came from storage. */
+function readSaved<T>(key: string, fallback: T): { value: T; fromStorage: boolean } {
   try {
     const raw = Storage.getItemSync(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    return raw ? { value: JSON.parse(raw) as T, fromStorage: true } : { value: fallback, fromStorage: false };
   } catch {
-    return fallback;
+    return { value: fallback, fromStorage: false };
   }
 }
 
@@ -44,7 +50,8 @@ const GameDataContext = createContext<GameData | undefined>(undefined);
  */
 export function GameDataProvider({ children }: { children: React.ReactNode }) {
   // Saved on the phone, so a restart doesn't send you back through onboarding.
-  const [dog, setDog] = useState<DogProfile>(() => loadSaved(DOG_KEY, mockDog));
+  const [initialDog] = useState(() => readSaved(DOG_KEY, mockDog));
+  const [dog, setDog] = useState<DogProfile>(initialDog.value);
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(() => loadSaved(ONBOARDED_KEY, false));
 
   // Save only real changes, never the values loaded at start: if a read
@@ -63,6 +70,14 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
     Storage.setItemAsync(ONBOARDED_KEY, JSON.stringify(hasOnboarded)).catch(() => {});
   }, [hasOnboarded]);
   const [justOnboarded, setJustOnboarded] = useState(false);
+
+  // Tidy away photos the saved profile no longer uses (replaced or removed
+  // last time). Only if this very profile was read from storage, so a
+  // failed read (falling back to defaults) never deletes the saved photo.
+  useEffect(() => {
+    if (initialDog.fromStorage) sweepDogPhotos(initialDog.value.photoUri);
+    // Once, at start-up.
+  }, []);
 
   const updateDog = useCallback((patch: Partial<DogProfile>) => {
     setDog((prev) => ({ ...prev, ...patch }));

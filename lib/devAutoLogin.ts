@@ -9,7 +9,7 @@ import type { Session } from '@supabase/supabase-js';
  * and strip it, rather than relying on a derived boolean to not be *used*.
  */
 export async function attemptDevAutoLogin(): Promise<Session | null> {
-  if (!__DEV__) return null;
+  if (!__DEV__ || !supabase) return null;
 
   const email = process.env.EXPO_PUBLIC_DEV_EMAIL?.trim();
   const password = process.env.EXPO_PUBLIC_DEV_PASSWORD;

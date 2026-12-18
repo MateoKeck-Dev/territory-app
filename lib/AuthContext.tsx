@@ -19,8 +19,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+    if (!supabase) {
+      setInitializing(false);
+      return;
+    }
+    const client = supabase;
 
-    supabase.auth.getSession().then(async ({ data }) => {
+    client.auth.getSession().then(async ({ data }) => {
       let activeSession = data.session;
 
       // Dev-only convenience: skip the auth screen with a configured test
@@ -34,7 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setInitializing(false);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
     });
 
@@ -49,7 +54,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       session,
       initializing,
       signOut: async () => {
-        await supabase.auth.signOut();
+        await supabase?.auth.signOut();
       },
     }),
     [session, initializing],
@@ -62,16 +67,4 @@ export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within an <AuthProvider>');
   return ctx;
-}
-
-/** First name the knight gave us at sign-up, stored in Supabase user metadata. */
-export function firstNameFromSession(session: Session | null): string {
-  const meta = session?.user?.user_metadata as { first_name?: unknown } | undefined;
-  const fromMeta = typeof meta?.first_name === 'string' ? meta.first_name.trim() : '';
-  if (fromMeta) return fromMeta;
-
-  const email = session?.user?.email ?? '';
-  const local = email.split('@')[0] ?? '';
-  if (!local) return 'friend';
-  return local.charAt(0).toUpperCase() + local.slice(1);
 }

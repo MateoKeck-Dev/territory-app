@@ -16,6 +16,7 @@ import { STARTER_DEN, catalogueItem, denItem, outfitItem, type OutfitSlot, type 
 import { canPlace, type Placement } from '../den/grid';
 import { planPurchase, type PurchasePlan, type RareInstance } from '../den/shop';
 import { pickRareItems } from '../game/rareItems';
+import { sanitizeLook, sanitizeName, type FriendCard } from '../social/friendCards';
 import { localDayKey } from '../game/rewards';
 import {
   RECENTLY_VISITED_MS,
@@ -780,6 +781,58 @@ function targetTile(d: SQLiteDatabase, now: number, facts: WalkFact[]): string |
 
 export function getFriendCount(): number {
   return database().getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM friends')?.n ?? 0;
+}
+
+// --- friends (a copy of the server's list, so the tab works offline) -------
+
+type FriendRow = { dog_id: string; dog_name: string; look_json: string; photo_path: string | null };
+
+export function getFriends(): FriendCard[] {
+  return database()
+    .getAllSync<FriendRow>('SELECT dog_id, dog_name, look_json, photo_path FROM friends ORDER BY dog_name COLLATE NOCASE')
+    .map((r) => {
+      let look: unknown = {};
+      try {
+        look = JSON.parse(r.look_json);
+      } catch {
+        // A broken row still shows the dog, in the default look.
+      }
+      return { dogId: r.dog_id, dogName: sanitizeName(r.dog_name), look: sanitizeLook(look), photoPath: r.photo_path };
+    });
+}
+
+/** Replaces the saved list with the server's. */
+export function setFriends(friends: FriendCard[], now = Date.now()): void {
+  const d = database();
+  d.withTransactionSync(() => {
+    d.runSync('DELETE FROM friends');
+    for (const f of friends) saveFriendRow(d, f, now);
+  });
+  notify();
+}
+
+/** Adds or updates one friend. */
+export function saveFriend(friend: FriendCard, now = Date.now()): void {
+  saveFriendRow(database(), friend, now);
+  notify();
+}
+
+function saveFriendRow(d: SQLiteDatabase, f: FriendCard, now: number): void {
+  d.runSync(
+    `INSERT INTO friends (dog_id, dog_name, look_json, photo_path, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(dog_id) DO UPDATE SET dog_name = excluded.dog_name, look_json = excluded.look_json,
+       photo_path = excluded.photo_path, updated_at = excluded.updated_at`,
+    f.dogId,
+    f.dogName,
+    JSON.stringify(f.look),
+    f.photoPath,
+    now,
+  );
+}
+
+export function forgetFriend(dogId: string): void {
+  database().runSync('DELETE FROM friends WHERE dog_id = ?', dogId);
+  notify();
 }
 
 export type PaidReward = { key: string; kind: 'quest' | 'achievement'; title: string; bones: number; rareItemIds: string[]; at: number };

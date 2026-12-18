@@ -39,7 +39,15 @@
         }
       ],
       "expo-notifications",
-      "@rnmapbox/maps"
+      "@rnmapbox/maps",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Territory lets you pick a photo of your dog for its profile.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }
