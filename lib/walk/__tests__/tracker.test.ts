@@ -200,6 +200,33 @@ describe('walk tracker', () => {
     expect(save.getMarkedTiles(0)).toHaveLength(0);
   });
 
+  it('does not count a drive after a long stop, across separate GPS batches', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const walkOut = outAndBack(t0 + 1000).slice(0, 40); // ~550 m out
+    await deliver(walkOut);
+    const stop = walkOut[walkOut.length - 1];
+    // 10 minutes standing still, delivered one fix per batch (as iOS might).
+    for (let i = 1; i <= 60; i++) {
+      await h.task!({ data: { locations: [{ ...stop, timestamp: stop.timestamp + i * 10000 }] } });
+    }
+    // Then drive 1.2 km in a minute.
+    const driveFrom = stop.timestamp + 600000;
+    const drive: LocationObject[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const p = east(560 + i * 200);
+      drive.push({ coords: { latitude: p.lat, longitude: p.lng, accuracy: 5 }, timestamp: driveFrom + i * 10000 });
+    }
+    for (const fix of drive) await h.task!({ data: { locations: [fix] } });
+    vi.setSystemTime(driveFrom + 70000);
+    const id = await tracker.endWalk();
+    const summary = save.getWalk(id!)!.summary!;
+    expect(summary.tooFastDistanceM).toBeGreaterThan(1000);
+    expect(summary.countedDistanceM).toBeLessThan(700);
+  });
+
   it('resumes the same walk if start is pressed again', async () => {
     const { tracker } = await load();
     vi.setSystemTime(new Date(2026, 11, 18, 8, 0).getTime());
