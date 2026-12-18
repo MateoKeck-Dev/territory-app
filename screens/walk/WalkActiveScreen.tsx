@@ -1,24 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/Button';
 import { ScreenContainer } from '../../components/ScreenContainer';
-import { useWalkSession } from '../../hooks/useWalkSession';
+import { useDog } from '../../hooks/useDog';
+import { useActiveWalk, useTicker } from '../../hooks/useSaveData';
+import { endWalk, ensureTracking } from '../../lib/walk/tracker';
+import { formatDistance, formatDuration } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import type { WalkStackParamList } from '../../navigation/types';
 
-function formatElapsed(totalSeconds: number): string {
-  const m = Math.floor(totalSeconds / 60);
-  const s = totalSeconds % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
 /**
- * Deliberately minimal — glanced at, not used. The live distance here is a
- * rough mock estimate for feel; the real version reads it from the
- * on-device GPS track lib/walkTask.ts is building toward, not a server
- * round-trip — see the doc comment on useWalkSession.
+ * Deliberately minimal: this screen is meant to be glanced at, not
+ * watched. The walk is tracked in the background with the screen off.
  */
 export function WalkActiveScreen({
   navigation,
@@ -26,42 +21,88 @@ export function WalkActiveScreen({
   navigation: NativeStackNavigationProp<WalkStackParamList, 'WalkActive'>;
 }) {
   const { colors, fontSizes, fontWeights } = useTheme();
-  const { startedAt, endWalk } = useWalkSession();
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const { dog } = useDog();
+  const walk = useActiveWalk();
+  const [ending, setEnding] = useState(false);
+  useTicker(1000);
 
+  // If the app was closed mid-walk, make sure the OS is still sending locations.
   useEffect(() => {
-    if (!startedAt) return;
-    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
-    tick();
-    const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
-  }, [startedAt]);
+    if (walk) ensureTracking().catch((err) => console.warn('[walk] could not resume tracking:', err));
+  }, [walk?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const estDistanceKm = Math.round(((elapsedSec / 60) * 0.08) * 100) / 100;
-
-  function handleEnd() {
-    endWalk();
-    navigation.replace('WalkRecap');
+  async function finish() {
+    setEnding(true);
+    try {
+      const walkId = await endWalk();
+      if (walkId) navigation.replace('WalkRecap', { walkId });
+      else navigation.getParent()?.goBack();
+    } catch (err) {
+      console.warn('[walk] could not end:', err);
+      setEnding(false);
+      Alert.alert('Could not end the walk', 'Please try again.');
+    }
   }
+
+  function confirmEnd() {
+    Alert.alert('End walk?', `Home already? We'll add up what ${dog.name} earned.`, [
+      { text: 'Keep walking', style: 'cancel' },
+      { text: 'End walk', onPress: finish },
+    ]);
+  }
+
+  if (!walk) {
+    return (
+      <ScreenContainer style={{ alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>No walk in progress.</Text>
+        <Button label="Close" variant="secondary" onPress={() => navigation.getParent()?.goBack()} />
+      </ScreenContainer>
+    );
+  }
+
+  const { progress } = walk;
+  const marks = progress.visits.filter((v) => v.kind === 'mark').length;
+  const newTiles = progress.visits.filter((v) => v.kind === 'new').length;
+  const elapsed = Date.now() - walk.startedAt;
+  const movingFast =
+    progress.lastStretchTooFast && !!progress.last && Date.now() - progress.last.t < 60 * 1000;
 
   return (
     <ScreenContainer style={{ alignItems: 'center', justifyContent: 'center', gap: 28 }}>
-      <Text style={{ color: colors.text, fontSize: 56, fontWeight: fontWeights.bold }}>
-        {formatElapsed(elapsedSec)}
+      <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm, textAlign: 'center' }}>
+        Walking with {dog.name}. Pop your phone in your pocket.
       </Text>
 
-      <View style={styles.stat}>
-        <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>
-          {estDistanceKm.toFixed(1)}
-        </Text>
-        <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>km</Text>
+      <Text style={{ color: colors.text, fontSize: 56, fontWeight: fontWeights.bold }}>{formatDuration(elapsed)}</Text>
+
+      <View style={styles.statsRow}>
+        <Stat label="distance" value={formatDistance(progress.countedDistanceM)} />
+        <Stat label="marks passed" value={String(marks)} />
+        <Stat label="new tiles" value={String(newTiles)} />
       </View>
 
-      <Button label="End walk" size="lg" variant="danger" onPress={handleEnd} />
+      {movingFast && (
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm, textAlign: 'center' }}>
+          Moving faster than a jog, so this stretch isn't counting.
+        </Text>
+      )}
+
+      <Button label="End walk" size="lg" variant="danger" loading={ending} disabled={ending} onPress={confirmEnd} />
     </ScreenContainer>
   );
 }
 
+function Stat({ label, value }: { label: string; value: string }) {
+  const { colors, fontSizes, fontWeights } = useTheme();
+  return (
+    <View style={styles.stat}>
+      <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>{value}</Text>
+      <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>{label}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  statsRow: { flexDirection: 'row', gap: 28 },
   stat: { alignItems: 'center' },
 });

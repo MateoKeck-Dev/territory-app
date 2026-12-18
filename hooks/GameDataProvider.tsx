@@ -1,19 +1,9 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import Storage from 'expo-sqlite/kv-store';
 
 import { mockDog, type DogProfile } from '../mocks/dog';
-import { mockInventory, rollDrops, type InventoryItem } from '../mocks/items';
+import { mockInventory, type InventoryItem } from '../mocks/items';
 import { mockWalkHistory, type WalkRecord } from '../mocks/walkHistory';
-
-type WalkSessionPhase = 'idle' | 'active' | 'recap' | 'revealing' | 'done';
-type RouteNovelty = 'new' | 'regular';
-
-type WalkResult = {
-  distanceKm: number;
-  activeMinutes: number;
-  sniffSpotsHit: number;
-  routeNovelty: RouteNovelty;
-  drops: InventoryItem[];
-};
 
 type GameData = {
   dog: DogProfile;
@@ -42,42 +32,49 @@ type GameData = {
   justOnboarded: boolean;
   acknowledgeFirstWalkNudge: () => void;
 
-  // Walk session: shared state, not screen-local — WalkStartScreen,
-  // WalkActiveScreen, WalkRecapScreen, and DropRevealScreen are each a
-  // separate component instance, so this must live here (or another
-  // shared provider) rather than in a useState inside a hook they each
-  // call independently, or each screen would see its own disconnected copy.
-  walkPhase: WalkSessionPhase;
-  walkStartedAt: number | null;
-  walkResult: WalkResult | null;
-  startWalk: () => void;
-  endWalk: () => void;
-  beginReveal: () => void;
-  finishReveal: () => void;
-  resetWalkSession: () => void;
 };
+
+const DOG_KEY = 'territory.dog';
+const ONBOARDED_KEY = 'territory.hasOnboarded';
+
+/** Reads a saved JSON value, falling back if it's missing or unreadable. */
+function loadSaved<T>(key: string, fallback: T): T {
+  try {
+    const raw = Storage.getItemSync(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const GameDataContext = createContext<GameData | undefined>(undefined);
 
 /**
  * Single in-memory store for all the mock "save data" screens share
- * (coins, inventory, dog, walk history, catalogue ownership, the walk
- * session in progress). This is the data-access layer: screens read it
- * through the useDog/useInventory/useWalkSession/etc. hooks below, never
+ * (coins, inventory, dog, walk history, catalogue ownership). Walks,
+ * marks, bones and rare items are real save data instead: see
+ * lib/storage/saveData.ts and hooks/useSaveData.ts. This is the data-access layer: screens read it
+ * through the useDog/useInventory/etc. hooks, never
  * this file directly, so swapping any slice for a real API later doesn't
  * touch screen code.
  */
 export function GameDataProvider({ children }: { children: React.ReactNode }) {
-  const [dog, setDog] = useState<DogProfile>(mockDog);
+  // The dog and onboarding are saved on the phone, so a restart doesn't
+  // send you back through onboarding. The rest is still mock state.
+  const [dog, setDog] = useState<DogProfile>(() => loadSaved(DOG_KEY, mockDog));
   const [coins, setCoins] = useState(240);
   const [inventory, setInventory] = useState<InventoryItem[]>(mockInventory);
   const [ownedCatalogueIds, setOwnedCatalogueIds] = useState<string[]>([]);
   const [walkHistory, setWalkHistory] = useState<WalkRecord[]>(mockWalkHistory);
-  const [hasOnboarded, setHasOnboarded] = useState(false);
+  const [hasOnboarded, setHasOnboarded] = useState<boolean>(() => loadSaved(ONBOARDED_KEY, false));
+
+  useEffect(() => {
+    Storage.setItemAsync(DOG_KEY, JSON.stringify(dog)).catch(() => {});
+  }, [dog]);
+  useEffect(() => {
+    Storage.setItemAsync(ONBOARDED_KEY, JSON.stringify(hasOnboarded)).catch(() => {});
+  }, [hasOnboarded]);
   const [justOnboarded, setJustOnboarded] = useState(false);
-  const [walkPhase, setWalkPhase] = useState<WalkSessionPhase>('idle');
-  const [walkStartedAt, setWalkStartedAt] = useState<number | null>(null);
-  const [walkResult, setWalkResult] = useState<WalkResult | null>(null);
 
   const updateDog = useCallback((patch: Partial<DogProfile>) => {
     setDog((prev) => ({ ...prev, ...patch }));
@@ -137,55 +134,6 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
 
   const acknowledgeFirstWalkNudge = useCallback(() => setJustOnboarded(false), []);
 
-  const startWalk = useCallback(() => {
-    if (justOnboarded) acknowledgeFirstWalkNudge();
-    setWalkStartedAt(Date.now());
-    setWalkResult(null);
-    setWalkPhase('active');
-  }, [justOnboarded, acknowledgeFirstWalkNudge]);
-
-  const endWalk = useCallback(() => {
-    const elapsedMin = walkStartedAt
-      ? Math.max(1, Math.round((Date.now() - walkStartedAt) / 60000))
-      : 5;
-    // Mock GPS-derived numbers scaled to elapsed time, not a real track.
-    // ~70-100m/min is a plausible dog-walking pace for the mock.
-    const distanceKm = Math.round(elapsedMin * (0.07 + Math.random() * 0.03) * 100) / 100;
-    const sniffSpotsHit = Math.floor(Math.random() * 4);
-    const routeNovelty: RouteNovelty = Math.random() < 0.3 ? 'new' : 'regular';
-    setWalkResult({
-      distanceKm,
-      activeMinutes: elapsedMin,
-      sniffSpotsHit,
-      routeNovelty,
-      drops: rollDrops(),
-    });
-    setWalkPhase('recap');
-  }, [walkStartedAt]);
-
-  const beginReveal = useCallback(() => setWalkPhase('revealing'), []);
-
-  const finishReveal = useCallback(() => {
-    if (walkResult) {
-      addItems(walkResult.drops);
-      addWalkRecord({
-        id: `walk-${Date.now()}`,
-        dateLabel: 'Today',
-        distanceKm: walkResult.distanceKm,
-        activeMinutes: walkResult.activeMinutes,
-        sniffSpotsHit: walkResult.sniffSpotsHit,
-        itemsFound: walkResult.drops.length,
-      });
-    }
-    setWalkPhase('done');
-  }, [walkResult, addItems, addWalkRecord]);
-
-  const resetWalkSession = useCallback(() => {
-    setWalkPhase('idle');
-    setWalkStartedAt(null);
-    setWalkResult(null);
-  }, []);
-
   const value: GameData = {
     dog,
     updateDog,
@@ -204,14 +152,6 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
     completeOnboarding,
     justOnboarded,
     acknowledgeFirstWalkNudge,
-    walkPhase,
-    walkStartedAt,
-    walkResult,
-    startWalk,
-    endWalk,
-    beginReveal,
-    finishReveal,
-    resetWalkSession,
   };
 
   return <GameDataContext.Provider value={value}>{children}</GameDataContext.Provider>;

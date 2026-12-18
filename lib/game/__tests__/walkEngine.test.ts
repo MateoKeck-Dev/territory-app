@@ -127,6 +127,8 @@ describe('walk engine', () => {
     const drove = run(walkEast(2000, 13));
     expect(drove.countedDistanceM).toBe(0);
     expect(drove.tooFastDistanceM).toBeGreaterThan(1900);
+    expect(drove.lastStretchTooFast).toBe(true);
+    expect(walked.lastStretchTooFast).toBe(false);
     // only the very first fix (at home, private) could ever produce a visit
     expect(drove.visits).toHaveLength(0);
   });

@@ -41,6 +41,8 @@ export type WalkProgress = {
   /** Distance and time covered above the speed limit, which earn nothing. */
   tooFastDistanceM: number;
   tooFastMs: number;
+  /** Whether the latest stretch was above the speed limit (for the live screen). */
+  lastStretchTooFast: boolean;
   /** First pass through each tile this walk, in the order walked. */
   visits: TileVisit[];
 };
@@ -55,6 +57,7 @@ export function newWalkProgress(startedAt: number): WalkProgress {
     countedDistanceM: 0,
     tooFastDistanceM: 0,
     tooFastMs: 0,
+    lastStretchTooFast: false,
     visits: [],
   };
 }
@@ -108,6 +111,7 @@ export function processFix(
       last: fix,
       tooFastDistanceM: progress.tooFastDistanceM + d,
       tooFastMs: progress.tooFastMs + dt,
+      lastStretchTooFast: true,
     };
     return { progress: next, newVisits: [], accepted: true, tooFast: true };
   }
@@ -118,6 +122,7 @@ export function processFix(
     start,
     last: fix,
     countedDistanceM: progress.countedDistanceM + d,
+    lastStretchTooFast: false,
   };
   const newVisits = visitTiles(next, tiles, fix.t, lookup, privacyCenters);
   return { progress: next, newVisits, accepted: true, tooFast: false };
