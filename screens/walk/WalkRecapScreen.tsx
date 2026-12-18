@@ -1,61 +1,148 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import React, { useMemo } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { PawTrail } from '../../components/PawTrail';
+import { ProgressBar } from '../../components/ProgressBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
-import { useWalkSession } from '../../hooks/useWalkSession';
+import { TerritoryMap } from '../../components/map/TerritoryMap';
+import { useDog } from '../../hooks/useDog';
+import { useActiveMarks, useWalk, useWallet } from '../../hooks/useSaveData';
+import { NEW_TILES_PER_RARE_ITEM } from '../../lib/game/config';
+import { rareItemName } from '../../lib/game/rareItems';
+import type { RewardLine } from '../../lib/game/rewards';
+import { formatDistance, formatMinutes } from '../../lib/format';
+import { rareItemImage } from '../../lib/itemImages';
 import { useTheme } from '../../lib/theme';
 import type { WalkStackParamList } from '../../navigation/types';
 
-export function WalkRecapScreen({
-  navigation,
-}: {
-  navigation: NativeStackNavigationProp<WalkStackParamList, 'WalkRecap'>;
-}) {
-  const { colors, fontSizes, fontWeights } = useTheme();
-  const { result, beginReveal } = useWalkSession();
+const BONE = require('../../assets/map/bone-icon.png');
 
-  if (!result) {
-    // Shouldn't happen — recap is only reachable after endWalk() sets a result.
-    return null;
+function rewardLabel(line: RewardLine): string {
+  switch (line.reason) {
+    case 'walk':
+      return 'Went for a walk';
+    case 'first-walk-of-day':
+      return 'First walk today';
+    case 'marks-passed':
+      return `Passed ${line.count} of your marks`;
+    case 'new-tiles':
+      return `Explored ${line.count} new tile${line.count === 1 ? '' : 's'}`;
+  }
+}
+
+/**
+ * The end-of-walk recap: the map with the route and the tiles it passed,
+ * and what the walk earned. Never compares the walk to anything, and has
+ * something good to say about a short walk too.
+ */
+export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScreenProps<WalkStackParamList, 'WalkRecap'>) {
+  const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
+  const { dog } = useDog();
+  const { walk, route } = useWalk(navRoute.params.walkId);
+  const wallet = useWallet();
+  const marks = useActiveMarks();
+  const summary = walk?.summary ?? null;
+
+  const headline = useMemo(() => {
+    if (!summary) return '';
+    if (summary.newTiles > 0) return `${dog.name} found new ground!`;
+    if (summary.marksPassed > 0) return `${dog.name} checked on the neighbourhood`;
+    return `Nice walk, ${dog.name}!`;
+  }, [summary, dog.name]);
+
+  if (!walk || !summary) {
+    return (
+      <ScreenContainer style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: colors.textMuted }}>Adding up your walk…</Text>
+      </ScreenContainer>
+    );
   }
 
-  function handleContinue() {
-    beginReveal();
-    navigation.replace('DropReveal');
-  }
+  const closeFlow = () => navigation.getParent()?.goBack();
+  const tilesToNextRare = NEW_TILES_PER_RARE_ITEM - wallet.rareProgress;
 
   return (
-    <ScreenContainer style={{ alignItems: 'center', gap: 20 }}>
-      <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>
-        Great walk!
+    <ScreenContainer style={{ gap: spacing.md }}>
+      <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold, textAlign: 'center' }}>
+        {headline}
       </Text>
 
-      <PawTrail />
-
-      {result.routeNovelty === 'new' && (
-        <Text style={{ color: colors.primaryDark, fontSize: fontSizes.sm, fontWeight: fontWeights.bold }}>
-          ✨ A brand new route!
-        </Text>
-      )}
-
-      <View style={styles.statsRow}>
-        <Stat label="Distance" value={`${result.distanceKm.toFixed(1)} km`} />
-        <Stat label="Active" value={`${result.activeMinutes} min`} />
-        <Stat label="Sniff spots" value={String(result.sniffSpotsHit)} />
+      <View style={[styles.map, { borderRadius: radii.xl, borderColor: colors.border }]}>
+        <TerritoryMap marks={marks} route={route} visits={summary.visits} now={summary.endedAt} />
       </View>
 
-      <Card style={{ backgroundColor: colors.accent, alignItems: 'center' }}>
-        <Text style={{ fontSize: 28 }}>🎁</Text>
-        <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>
-          You found {result.drops.length} item{result.drops.length === 1 ? '' : 's'}!
+      <View style={styles.statsRow}>
+        <Stat label="time" value={formatMinutes(summary.durationMs)} />
+        <Stat label="distance" value={formatDistance(summary.countedDistanceM)} />
+        <Stat label="marks passed" value={String(summary.marksPassed)} />
+        <Stat label="new tiles" value={String(summary.newTiles)} />
+      </View>
+
+      <Card style={{ gap: 8 }}>
+        <View style={styles.rowBetween}>
+          <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>You earned</Text>
+          <View style={styles.boneTotal}>
+            <Image source={BONE} style={styles.boneIcon} />
+            <Text style={{ color: colors.text, fontSize: fontSizes.lg, fontWeight: fontWeights.bold }}>
+              {summary.rewards.bones}
+            </Text>
+          </View>
+        </View>
+        {summary.rewards.lines.map((line) => (
+          <View key={line.reason} style={styles.rowBetween}>
+            <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>{rewardLabel(line)}</Text>
+            <Text style={{ color: colors.text, fontSize: fontSizes.sm, fontWeight: fontWeights.bold }}>
+              +{line.bones}
+            </Text>
+          </View>
+        ))}
+        {summary.rewards.lines.length === 0 && (
+          <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
+            {summary.tooFastMs > 0
+              ? 'Part of this walk was too fast to count. Walks with 5 minutes or 300 m at walking pace earn bones.'
+              : 'That was a quick one! Walks of 5 minutes or 300 m earn bones.'}
+          </Text>
+        )}
+      </Card>
+
+      {walk.rareItemIds.length > 0 && (
+        <Card style={{ backgroundColor: colors.accent, alignItems: 'center', gap: 8 }}>
+          <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>
+            Rare find{walk.rareItemIds.length === 1 ? '' : 's'} from exploring!
+          </Text>
+          <View style={styles.rareRow}>
+            {walk.rareItemIds.map((id, i) => {
+              const image = rareItemImage(id);
+              return (
+                <View key={`${id}-${i}`} style={styles.rareItem}>
+                  {image && <Image source={image} style={styles.rareImage} />}
+                  <Text style={{ color: colors.text, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>
+                    {rareItemName(id)}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </Card>
+      )}
+
+      <Card style={{ gap: 6 }}>
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>NEXT RARE ITEM</Text>
+        <ProgressBar progress={wallet.rareProgress / NEW_TILES_PER_RARE_ITEM} />
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>
+          Explore {tilesToNextRare} more new tile{tilesToNextRare === 1 ? '' : 's'}. A detour anywhere you haven't been this month counts.
         </Text>
       </Card>
 
-      <Button label="Open your finds" size="lg" onPress={handleContinue} />
+      {summary.tooFastMs > 60 * 1000 && (
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, textAlign: 'center' }}>
+          About {formatMinutes(summary.tooFastMs)} of this walk was faster than a jog, so that part didn't count.
+        </Text>
+      )}
+
+      <Button label="Done" size="lg" onPress={closeFlow} />
     </ScreenContainer>
   );
 }
@@ -64,15 +151,20 @@ function Stat({ label, value }: { label: string; value: string }) {
   const { colors, fontSizes, fontWeights } = useTheme();
   return (
     <View style={styles.stat}>
-      <Text style={{ color: colors.text, fontSize: fontSizes.lg, fontWeight: fontWeights.bold }}>
-        {value}
-      </Text>
+      <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>{value}</Text>
       <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  statsRow: { flexDirection: 'row', gap: 28 },
+  map: { height: 260, overflow: 'hidden', borderWidth: 1 },
+  statsRow: { flexDirection: 'row', justifyContent: 'space-around' },
   stat: { alignItems: 'center' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  boneTotal: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  boneIcon: { width: 24, height: 24 },
+  rareRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16 },
+  rareItem: { alignItems: 'center', gap: 4 },
+  rareImage: { width: 72, height: 72 },
 });

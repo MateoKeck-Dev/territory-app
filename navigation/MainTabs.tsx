@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
@@ -12,6 +12,7 @@ import { SocialStackNavigator } from './SocialStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
 import { useTheme } from '../lib/theme';
+import { hasActiveWalk, stopStrayTracking } from '../lib/walk/tracker';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -30,6 +31,12 @@ function TabIcon({ name, focused }: { name: keyof MainTabParamList; focused: boo
 export function MainTabs() {
   const { colors } = useTheme();
   const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+
+  // Reopened mid-walk (the walk keeps tracking with the app closed): go back to it.
+  useEffect(() => {
+    if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+    else stopStrayTracking().catch(() => {});
+  }, [rootNavigation]);
 
   return (
     <Tab.Navigator

@@ -41,8 +41,7 @@ export type MainTabParamList = {
 export type WalkStackParamList = {
   WalkStart: undefined;
   WalkActive: undefined;
-  WalkRecap: undefined;
-  DropReveal: undefined;
+  WalkRecap: { walkId: string };
 };
 
 export type AppStackParamList = {
