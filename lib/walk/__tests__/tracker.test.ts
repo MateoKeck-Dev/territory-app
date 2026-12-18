@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   autoEnded: 0,
   startOptions: null as null | Record<string, unknown>,
   failStart: false,
+  buzzDenied: false,
 }));
 
 vi.mock('expo-sqlite', () => import('../../test/fakeSqlite'));
@@ -50,7 +51,7 @@ vi.mock('expo-location', () => ({
 }));
 
 vi.mock('../buzz', () => ({
-  prepareBuzz: async () => {},
+  prepareBuzz: async () => !h.buzzDenied,
   clearBuzz: async () => {},
   notifyWalkAutoEnded: async () => {
     h.autoEnded += 1;
@@ -96,6 +97,7 @@ describe('walk tracker', () => {
     h.autoEnded = 0;
     h.startOptions = null;
     h.failStart = false;
+    h.buzzDenied = false;
     vi.useFakeTimers({ toFake: ['Date'] });
   });
 
@@ -271,6 +273,23 @@ describe('walk tracker', () => {
     // With two walks started, ending one would bring the other back.
     await tracker.endWalk();
     expect(save.getActiveWalk()).toBeNull();
+  });
+
+  it('starts the walk even with notifications off, and says buzzes are off', async () => {
+    const { tracker } = await load();
+    h.buzzDenied = true;
+    const res = await tracker.startWalk();
+    expect(res).toMatchObject({ ok: true, buzzOff: true });
+    expect(h.started).toBe(true);
+  });
+
+  it('stops tracking if locations keep arriving after the walk ended', async () => {
+    const { tracker } = await load();
+    await tracker.startWalk();
+    await tracker.endWalk();
+    h.started = true; // as if the stop had failed
+    await deliver(outAndBack(Date.now()).slice(0, 3));
+    expect(h.started).toBe(false);
   });
 
   it('if tracking fails to start, no walk is left running', async () => {
