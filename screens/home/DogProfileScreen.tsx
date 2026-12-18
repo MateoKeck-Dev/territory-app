@@ -127,7 +127,7 @@ export function DogProfileScreen() {
 
       {canSaveAccount && (
         <Button
-          label={`Keep ${dog.name} safe with an email`}
+          label={`Add an email for ${dog.name}`}
           variant="secondary"
           onPress={() => homeNavigation.navigate('SaveAccount')}
         />

@@ -97,10 +97,11 @@ function AccountForm({ skipLabel, onContinue }: { skipLabel: string; onContinue:
   return (
     <ScreenContainer style={{ gap: spacing.lg }}>
       <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>
-        Save {dog.name}'s profile
+        Add an email for {dog.name}
       </Text>
       <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
-        Create an account so {dog.name}'s house, finds, and progress aren't lost.
+        Add an email and password to {dog.name}'s account. Signing in with them on a new phone isn't ready yet, so
+        for now they don't bring {dog.name} back if the app is deleted.
       </Text>
 
       {alreadySignedIn ? (
