@@ -68,6 +68,7 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
   - Location is collected in the background during walks.
   - Routes stay on the phone.
   - Marks (hexagon tiles and times, never near start or end points) and the dog's name, photo, look and den are shared with friends only.
+  - Mapbox draws the map, so it receives map-tile requests for the areas shown, including past walks' recaps (not the GPS points themselves).
   - Data can be deleted.
   
   The iOS location and photo permission texts should match it.
