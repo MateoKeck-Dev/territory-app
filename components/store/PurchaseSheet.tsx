@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '../Button';
 import { ItemPicture } from './ItemPicture';
@@ -58,7 +58,11 @@ export function PurchaseSheet({
     <Modal visible={!!item} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
       {item && (
-        <View style={[styles.sheet, { backgroundColor: colors.surface, borderRadius: radii.xl, padding: spacing.lg, gap: spacing.md }]}>
+        // Scrolls when it doesn't fit, e.g. with large system text and a long trade-in list.
+        <ScrollView
+          style={[styles.sheet, { backgroundColor: colors.surface, borderRadius: radii.xl }]}
+          contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+        >
           <View style={{ alignItems: 'center', gap: spacing.sm }}>
             <ItemPicture itemId={item.id} size={140} />
             <Text style={{ color: colors.text, fontSize: fontSizes.lg, fontWeight: fontWeights.bold }}>{item.name}</Text>
@@ -117,7 +121,7 @@ export function PurchaseSheet({
               <Button label="Not now" variant="ghost" onPress={onClose} />
             </>
           )}
-        </View>
+        </ScrollView>
       )}
     </Modal>
   );
@@ -139,5 +143,5 @@ function whyNot(reason: string, short?: number): string {
 
 const styles = StyleSheet.create({
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: { position: 'absolute', left: 12, right: 12, bottom: 24, maxWidth: 520, alignSelf: 'center' },
+  sheet: { position: 'absolute', left: 12, right: 12, bottom: 24, maxWidth: 520, maxHeight: '85%', alignSelf: 'center', flexGrow: 0 },
 });
