@@ -151,15 +151,11 @@ export async function uploadDogPhoto(
   const path = `${dogId}/photo-${Date.now()}.jpg`;
   const { error } = await storage.upload(path, bytes, { contentType: 'image/jpeg', upsert: true });
   if (error) throw problemOf(error);
-  try {
-    await rpc('set_my_photo', { p_path: path });
-  } catch (err) {
-    // The server said no, so the card still shows the old photo: don't
-    // leave the new one lying about. If the answer was lost on the way
-    // (offline), the card may already point at the new photo: keep it.
-    if (!(err instanceof CloudError && err.problem === 'offline')) await storage.remove([path]).catch(() => {});
-    throw err;
-  }
+  // If this fails, the new file is kept: an error (even a gateway one)
+  // doesn't prove the card wasn't moved to it, and deleting the photo a
+  // card points at is worse than a stray file. Files no card points at
+  // are for a server-side tidy-up (see the README's release list).
+  await rpc('set_my_photo', { p_path: path });
   if (oldPath && oldPath !== path) await storage.remove([oldPath]).catch(() => {});
   return path;
 }
