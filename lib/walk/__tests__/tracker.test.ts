@@ -296,6 +296,28 @@ describe('walk tracker', () => {
     expect(h.autoEnded).toBe(0);
   });
 
+  it('still ends a forgotten walk when a phone indoors mixes good and poor fixes', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    const home = fixes[fixes.length - 1];
+    // On the hall table: a good fix every 90 s, poor ones in between.
+    // Short gaps like these don't restart the stillness clock on purpose,
+    // or a forgotten walk indoors would never end.
+    const indoors: LocationObject[] = [];
+    for (let i = 1; i <= 40; i++) {
+      const t = home.timestamp + i * 90000;
+      indoors.push({ ...home, coords: { ...home.coords, accuracy: 300 }, timestamp: t - 45000 });
+      indoors.push({ ...home, timestamp: t });
+    }
+    await deliver(indoors);
+    expect(tracker.hasActiveWalk()).toBe(false);
+    expect(save.getRecentWalks(5)[0].endedAt).toBe(home.timestamp);
+  });
+
   it('End pressed as the walk ends by itself, with a slow stop, leaves the next walk alone', async () => {
     const { tracker, save } = await load();
     const t0 = new Date(2026, 11, 18, 8, 0).getTime();
