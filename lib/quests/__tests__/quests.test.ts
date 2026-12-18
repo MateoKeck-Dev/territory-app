@@ -63,7 +63,13 @@ describe('quests', () => {
   });
 
   it('keeps distance out of the daily quests (it is for lifetime badges)', () => {
-    expect(ALL_QUESTS.filter((x) => x.period === 'day').map((x) => x.id)).not.toContain('distance-today');
+    // Walking further changes no daily quest's progress.
+    const now = at(2026, 12, 18, 20);
+    for (const q of ALL_QUESTS.filter((x) => x.period === 'day')) {
+      const short = q.measure([walk(now, { distanceM: 300 })], { targetTile: null });
+      const long = q.measure([walk(now, { distanceM: 5000 })], { targetTile: null });
+      expect(long, q.id).toBe(short);
+    }
   });
 
   it('lists sniff badges only once the dog has a friend', () => {
