@@ -26,10 +26,12 @@ export function PurchaseSheet({
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const [result, setResult] = useState<PurchaseResult | null>(null);
   const [worn, setWorn] = useState(false);
+  const [priceChanged, setPriceChanged] = useState(false);
 
   useEffect(() => {
     setResult(null);
     setWorn(false);
+    setPriceChanged(false);
   }, [itemId]);
 
   const item = itemId ? catalogueItem(itemId) : undefined;
@@ -38,7 +40,15 @@ export function PurchaseSheet({
 
   function buy(testCash: boolean) {
     if (!item) return;
-    setResult(buyItem(item.id, { testCash }));
+    // Spend only what this sheet showed; if that changed, show the new price.
+    const res = buyItem(item.id, { testCash, expect: testCash ? undefined : plan });
+    if (!res.ok && res.reason === 'price-changed') {
+      setPriceChanged(true);
+      setResult(null);
+      return;
+    }
+    setPriceChanged(false);
+    setResult(res);
   }
 
   const text = { color: colors.text, fontSize: fontSizes.sm } as const;
@@ -86,6 +96,9 @@ export function PurchaseSheet({
                   You'll trade in {plan.tradeIns.map((t) => itemName(t.itemId)).join(', ')}. Rare finds in your
                   den or being worn are never traded.
                 </Text>
+              )}
+              {priceChanged && (
+                <Text style={muted}>Something changed since you opened this, so nothing was spent. Here's the price now.</Text>
               )}
               {plan && !plan.ok && (
                 <Text style={muted}>{whyNot(plan.reason, plan.short)}</Text>

@@ -183,7 +183,15 @@ export function subscribeToSaveData(listener: Listener): () => void {
 }
 
 function notify() {
-  for (const listener of listeners) listener();
+  // A failing listener must not stop the others, or hide from the caller
+  // that its write (a purchase, say) already went through.
+  for (const listener of listeners) {
+    try {
+      listener();
+    } catch (err) {
+      console.warn('[save] listener failed:', err);
+    }
+  }
 }
 
 // --- tiles --------------------------------------------------------------
@@ -603,15 +611,23 @@ export function previewPurchase(itemId: string): PurchasePlan {
   });
 }
 
-export type PurchaseResult = PurchasePlan & { instanceKey?: string };
+export type PurchaseResult = (PurchasePlan | { ok: false; reason: 'price-changed'; short?: undefined }) & {
+  instanceKey?: string;
+};
 
 /**
  * Buys an item with bones or rare finds, in one transaction: the plan is
  * worked out again inside it, so a stale preview can't overspend.
+ * `expect` is the preview the player was shown: if the price or the rare
+ * finds it would trade in are no longer the same, nothing is spent and the
+ * result is 'price-changed', so the player sees the new price first.
  * `testCash` takes the item's cash price instead, as a test purchase: no
  * money changes hands tonight (App Store payments come later).
  */
-export function buyItem(itemId: string, opts: { testCash?: boolean } = {}): PurchaseResult {
+export function buyItem(
+  itemId: string,
+  opts: { testCash?: boolean; expect?: PurchasePlan | null } = {},
+): PurchaseResult {
   const d = database();
   let result: PurchaseResult = { ok: false, reason: 'not-for-sale' };
   d.withTransactionSync(() => {
@@ -646,6 +662,10 @@ export function buyItem(itemId: string, opts: { testCash?: boolean } = {}): Purc
     });
     if (!plan.ok) {
       result = plan;
+      return;
+    }
+    if (opts.expect && !samePrice(plan, opts.expect)) {
+      result = { ok: false, reason: 'price-changed' };
       return;
     }
     if (plan.bones > 0) d.runSync('UPDATE wallet SET bones = bones - ? WHERE id = 1', plan.bones);
@@ -683,6 +703,13 @@ export function grantWelcomeOutfit(itemId: string): void {
     d.runSync('INSERT OR IGNORE INTO outfit_slots (slot, item_id) VALUES (?, ?)', item.slot, itemId);
   });
   notify();
+}
+
+/** Whether two plans charge the same bones and trade in the very same finds. */
+function samePrice(a: PurchasePlan, b: PurchasePlan): boolean {
+  if (!a.ok || !b.ok) return false;
+  const ids = (p: typeof a) => p.tradeIns.map((t) => t.id).sort((x, y) => x - y).join(',');
+  return a.bones === b.bones && ids(a) === ids(b);
 }
 
 // --- quests and achievements --------------------------------------------
