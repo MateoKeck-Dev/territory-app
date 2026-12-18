@@ -23,9 +23,10 @@ import Mapbox, {
 } from '@rnmapbox/maps';
 
 import type { TileState, TileVisitKind } from '../../lib/game/marks';
-import type { TileId } from '../../lib/game/tiles';
+import { tileCenter, type TileId } from '../../lib/game/tiles';
 import {
   boundsOf,
+  GRID_MIN_ZOOM,
   gridGeoJSON,
   marksGeoJSON,
   routeGeoJSON,
@@ -69,6 +70,15 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, st
   const visitShapes = useMemo(() => (visits ? visitsGeoJSON(visits) : null), [visits]);
   const routeShape = useMemo(() => (route ? routeGeoJSON(route) : null), [route]);
   const routeBounds = useMemo(() => (route ? boundsOf(route) : null), [route]);
+  // A passive preview (no route, not following) frames the dog's marks, so
+  // it doesn't need the phone's location. With no marks yet it falls back to
+  // showing where the phone is.
+  const markBounds = useMemo(
+    () => (route || followUser ? null : boundsOf(marks.map((m) => tileCenter(m.tile)))),
+    [marks, route, followUser],
+  );
+  const framed = routeBounds ?? markBounds;
+  const showsUser = followUser || !framed;
 
   const onMapIdle = useCallback((state: MapState) => {
     setGrid(gridGeoJSON(state.properties.bounds, state.properties.zoom));
@@ -78,7 +88,7 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, st
     return (
       <View style={[styles.fallback, { backgroundColor: mapPalette.land }, style]}>
         <Text style={{ color: colors.text, fontSize: fontSizes.sm, textAlign: 'center' }}>
-          Map needs a Mapbox token. Add EXPO_PUBLIC_MAPBOX_TOKEN to .env and rebuild (see README).
+          Map needs a Mapbox token. Add EXPO_PUBLIC_MAPBOX_TOKEN to .env. Then rebuild the app on your phone.
         </Text>
       </View>
     );
@@ -124,11 +134,11 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, st
 
       {followUser ? (
         <Camera followUserLocation followZoomLevel={16} animationMode="flyTo" />
-      ) : routeBounds ? (
+      ) : framed ? (
         <Camera
           bounds={{
-            ne: routeBounds[1],
-            sw: routeBounds[0],
+            ne: framed[1],
+            sw: framed[0],
             paddingTop: 60,
             paddingBottom: 60,
             paddingLeft: 40,
@@ -145,6 +155,7 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, st
       <ShapeSource id="grid" shape={grid}>
         <LineLayer
           id="grid-lines"
+          minZoomLevel={GRID_MIN_ZOOM}
           style={{ lineColor: mapPalette.gridLine, lineWidth: 1, lineOpacity: 0.55 }}
         />
       </ShapeSource>
@@ -235,7 +246,7 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, st
         </ShapeSource>
       )}
 
-      {(followUser || !route) && <LocationPuck puckBearingEnabled={false} pulsing={{ isEnabled: true }} />}
+      {showsUser && <LocationPuck puckBearingEnabled={false} pulsing={{ isEnabled: true }} />}
     </MapView>
   );
 }
