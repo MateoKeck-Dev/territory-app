@@ -4,8 +4,7 @@
  *
  * Following the brief's rule (nobody should feel bad about how much they
  * walk), daily quests are about variety (a detour, an old haunt, a friend's
- * mark), and the only daily distance quest is short and can be split over
- * several walks. Big distances live in lifetime achievements, which only
+ * mark), never distance. Distance lives only in lifetime achievements, which only
  * ever go up. Nothing is ever "failed" or "missed": a day's quests are
  * simply replaced by the next day's.
  */
