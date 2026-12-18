@@ -126,7 +126,7 @@ Like phase 1, this is covered by tests, the typecheck and a web preview, but **h
 ### Phase 2 decisions to confirm
 
 - **Paying with rare finds trades them in.** The brief says the store sells for "bones and rare items", and rare items are also the show-off items. So exclusive items cost rare finds, and the game picks which ones to trade, spares first, never anything placed or worn. Letting the player choose which finds to give up would be a later improvement.
-- **"Exclusive" outfits can also be earned.** The brief says everyone can earn everything and that outfits can also be bought, including exclusive ones. So the three outfits with a money price also have a rare-find price.
+- **"Exclusive" outfits can also be earned.** The brief says everyone can earn everything and that outfits can also be bought, including exclusive ones. So the three outfits with a money price can also be earned: the Holiday Sweater for 150 bones, and the Superhero Cape and Astronaut Suit for rare finds.
 - **The welcome gift** is a blue bandana outfit, replacing the old mock random item.
 
 ## Phase 1 status: walks and marks
