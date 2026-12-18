@@ -74,6 +74,8 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
 - **Delete my data.** An in-app way to delete the dog's card, marks, sniffs and photo from the server, and the account. Both stores require it.
 - **Run it on real phones**, iOS and Android:
   - a whole walk with the screen locked;
+  - that End really stops location (the location indicator goes away), and that reopening the app mid-walk resumes tracking;
+  - that the top bar fits on a narrow phone (320 pt), even with big bone counts;
   - the buzz in a pocket;
   - the map style;
   - dragging in the den;
