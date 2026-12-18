@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type OnboardingStackParamList = {
   CreateDog: undefined;
   MeetHouse: undefined;
@@ -47,5 +49,6 @@ export type WalkStackParamList = {
 
 export type AppStackParamList = {
   MainTabs: undefined;
-  WalkFlow: undefined;
+  /** Opens on Start (or Active mid-walk); pass a screen to open a saved walk's recap. */
+  WalkFlow: NavigatorScreenParams<WalkStackParamList> | undefined;
 };

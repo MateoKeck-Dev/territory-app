@@ -1,5 +1,7 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { Card } from '../../components/Card';
 import { DogAvatar } from '../../components/DogAvatar';
@@ -10,6 +12,7 @@ import { rareItemName } from '../../lib/game/rareItems';
 import { formatDistance, formatMinutes } from '../../lib/format';
 import { rareItemImage } from '../../lib/itemImages';
 import { useTheme } from '../../lib/theme';
+import type { AppStackParamList } from '../../navigation/types';
 
 function dayLabel(ms: number): string {
   const d = new Date(ms);
@@ -26,6 +29,7 @@ function dayLabel(ms: number): string {
  */
 export function DogProfileScreen() {
   const { colors, fontSizes, fontWeights } = useTheme();
+  const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const { dog } = useDog();
   const rareItems = useRareItems();
   const { equipped } = useWardrobe();
@@ -69,14 +73,21 @@ export function DogProfileScreen() {
       )}
       {walks.map((walk) =>
         walk.summary ? (
-          <Card key={walk.id} style={styles.walkRow}>
-            <Text style={{ color: colors.text, fontWeight: fontWeights.bold }}>{dayLabel(walk.startedAt)}</Text>
-            <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
-              {formatMinutes(walk.summary.durationMs)} · {formatDistance(walk.summary.countedDistanceM)} ·{' '}
-              {walk.summary.rewards.bones} bones
-              {walk.rareItemIds.length > 0 ? ` · ${walk.rareItemIds.length} rare` : ''}
-            </Text>
-          </Card>
+          <Pressable
+            key={walk.id}
+            accessibilityRole="button"
+            accessibilityHint="Opens this walk's recap"
+            onPress={() => rootNavigation.navigate('WalkFlow', { screen: 'WalkRecap', params: { walkId: walk.id } })}
+          >
+            <Card style={styles.walkRow}>
+              <Text style={{ color: colors.text, fontWeight: fontWeights.bold }}>{dayLabel(walk.startedAt)}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
+                {formatMinutes(walk.summary.durationMs)} · {formatDistance(walk.summary.countedDistanceM)} ·{' '}
+                {walk.summary.rewards.bones} bones
+                {walk.rareItemIds.length > 0 ? ` · ${walk.rareItemIds.length} rare` : ''}
+              </Text>
+            </Card>
+          </Pressable>
         ) : null,
       )}
     </ScreenContainer>
