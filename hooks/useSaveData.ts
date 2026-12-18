@@ -4,6 +4,8 @@ import { AppState } from 'react-native';
 import { MARK_LIFETIME_MS } from '../lib/game/config';
 import {
   getActiveWalk,
+  getDen,
+  getWardrobe,
   getMarkedTiles,
   getRareItems,
   getRecentWalks,
@@ -11,7 +13,9 @@ import {
   getWalk,
   getWallet,
   subscribeToSaveData,
+  type Den,
   type RareItemRow,
+  type Wardrobe,
   type RoutePoint,
   type SavedWalk,
   type Wallet,
@@ -44,6 +48,16 @@ function useSaveDataQuery<T>(read: () => T): T {
 
 export function useWallet(): Wallet {
   return useSaveDataQuery(getWallet);
+}
+
+/** What's placed in the den, and owned den items waiting to be placed. */
+export function useDen(): Den {
+  return useSaveDataQuery(getDen);
+}
+
+/** Outfits the dog owns and what it's wearing. */
+export function useWardrobe(): Wardrobe {
+  return useSaveDataQuery(getWardrobe);
 }
 
 export function useRareItems(): RareItemRow[] {

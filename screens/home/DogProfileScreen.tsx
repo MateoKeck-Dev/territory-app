@@ -5,7 +5,7 @@ import { Card } from '../../components/Card';
 import { DogAvatar } from '../../components/DogAvatar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useDog } from '../../hooks/useDog';
-import { useRareItems, useRecentWalks } from '../../hooks/useSaveData';
+import { useRareItems, useRecentWalks, useWardrobe } from '../../hooks/useSaveData';
 import { rareItemName } from '../../lib/game/rareItems';
 import { formatDistance, formatMinutes } from '../../lib/format';
 import { rareItemImage } from '../../lib/itemImages';
@@ -28,12 +28,13 @@ export function DogProfileScreen() {
   const { colors, fontSizes, fontWeights } = useTheme();
   const { dog } = useDog();
   const rareItems = useRareItems();
+  const { equipped } = useWardrobe();
   const walks = useRecentWalks();
 
   return (
     <ScreenContainer>
       <View style={styles.header}>
-        <DogAvatar markings={dog.markings} size={96} />
+        <DogAvatar markings={dog.markings} size={96} outfits={equipped} />
         <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>{dog.name}</Text>
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>{dog.breed}</Text>
       </View>
