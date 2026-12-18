@@ -47,7 +47,7 @@ export function HomeScreen({
         <Text style={{ color: '#FFFFFF', fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>
           {justOnboarded
             ? `🐕 Take ${dog.name} on their first walk!`
-            : `🐕 ${dog.name} is restless — time for a walk?`}
+            : `🐕 ${dog.name} is ready when you are. Any walk counts!`}
         </Text>
       </Card>
 
