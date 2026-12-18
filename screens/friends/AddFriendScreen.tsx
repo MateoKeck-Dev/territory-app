@@ -26,9 +26,9 @@ export function AddFriendScreen({ navigation, route }: NativeStackScreenProps<Fr
   const [friend, setFriend] = useState<FriendCard | null>(null);
   // A new link can open while this screen is up: start over for its code,
   // and ignore an answer that comes back for the old one.
-  const current = useRef(code);
+  const generation = useRef(0);
   useEffect(() => {
-    current.current = code;
+    generation.current += 1; // every change, even back to an earlier code
     setFriend(null);
     setError(null);
     setBusy(false);
@@ -36,15 +36,16 @@ export function AddFriendScreen({ navigation, route }: NativeStackScreenProps<Fr
 
   async function accept() {
     if (!code) return;
+    const mine = generation.current;
     setBusy(true);
     setError(null);
     try {
       const added = await social.addFriend(code);
-      if (current.current === code) setFriend(added);
+      if (generation.current === mine) setFriend(added);
     } catch (err) {
-      if (current.current === code) setError(problemText(err));
+      if (generation.current === mine) setError(problemText(err));
     } finally {
-      if (current.current === code) setBusy(false);
+      if (generation.current === mine) setBusy(false);
     }
   }
 
