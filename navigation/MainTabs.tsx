@@ -12,7 +12,7 @@ import { FriendsStackNavigator } from './FriendsStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
 import { useTheme } from '../lib/theme';
-import { endStaleWalk, hasActiveWalk } from '../lib/walk/tracker';
+import { endStaleWalk, hasActiveWalk, stopStrayTracking } from '../lib/walk/tracker';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -39,7 +39,9 @@ export function MainTabs() {
     endStaleWalk()
       .catch((err) => console.warn('[walk] could not check for a forgotten walk:', err))
       .finally(() => {
-        if (!cancelled && hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+        if (cancelled) return;
+        if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+        else stopStrayTracking().catch(() => {});
       });
     return () => {
       cancelled = true;
