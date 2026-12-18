@@ -84,7 +84,7 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
   - the store's purchase sheet at the largest text size (trade-ins and buttons reachable by scrolling);
   - photo picking;
   - opening friend links;
-  - two phones becoming friends and sniffing each other.
+  - two phones becoming friends and sniffing each other, including a sync cut off mid-way (airplane mode) and retried, to check each dog is paid exactly once.
 - **Apply migration 005 and turn on anonymous sign-ins** in the real Supabase project (above). Then retire the old public tables listed in territory-api's TODO. `territory_claims` is readable by everyone and the old schema stores full routes and `profiles.first_name`. That goes against the privacy rules.
 - **Universal links** (`https://…/friend/CODE`), so a shared link opens the app or the store page for people who don't have the app yet. Today's `territoryapp://` links only work with the app installed.
 - **Account recovery.** A guest can add an email during onboarding or later from the dog's profile ("Add an email for …"). Signing in with it on a new phone is still missing, so today everyone loses their dog with the phone, email or not.
