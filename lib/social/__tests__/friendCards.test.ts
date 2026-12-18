@@ -34,6 +34,8 @@ describe('friend codes and links', () => {
       'WXYZ6789',
     );
     expect(codeFromText('wxyz-6789')).toBe('WXYZ6789');
+    expect(codeFromText('wxyz 6789')).toBe('WXYZ6789');
+    expect(codeFromText(' WXYZ  6789 ')).toBe('WXYZ6789');
     expect(codeFromText('hello there')).toBeNull();
   });
 });

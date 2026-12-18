@@ -15,6 +15,8 @@ export type HomeStackParamList = {
   DogProfile: undefined;
   Store: { tab?: 'den' | 'outfits' } | undefined;
   Wardrobe: undefined;
+  /** Adds an email to the guest account, from the dog's profile. */
+  SaveAccount: undefined;
 };
 
 export type PlayStackParamList = {

@@ -116,6 +116,11 @@ export function friendLink(code: string): string {
  * the bare code too, so "paste what your friend sent" just works.
  */
 export function codeFromText(text: string): string | null {
+  // Just the code, however it's spaced ("ABCD 2345", "abcd-2345").
+  if (/^[\s0-9A-Za-z-]{8,12}$/.test(text.trim())) {
+    const bare = normalizeFriendCode(text);
+    if (bare) return bare;
+  }
   const link = text.match(/friend\/([0-9A-Za-z-]{8,9})/);
   if (link) return normalizeFriendCode(link[1]);
   const words = text.match(/[0-9A-Za-z]{4}-?[0-9A-Za-z]{4}/g) ?? [];

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, View } from 'react-native';
 
 import { DogAvatar, type WornOutfits } from './DogAvatar';
@@ -21,10 +21,14 @@ export function DogPortrait({
   size?: number;
 }) {
   const { colors } = useTheme();
-  if (photoUri) {
+  // A photo that won't load (offline, or the file is gone) shows the avatar.
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  useEffect(() => setFailedUri(null), [photoUri]);
+  if (photoUri && failedUri !== photoUri) {
     return (
       <Image
         source={{ uri: photoUri }}
+        onError={() => setFailedUri(photoUri)}
         accessibilityIgnoresInvertColors
         style={{
           width: size,

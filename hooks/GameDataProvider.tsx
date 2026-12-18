@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import Storage from 'expo-sqlite/kv-store';
 
 import { mockDog, type DogProfile } from '../mocks/dog';
+import { sweepDogPhotos } from '../lib/social/dogPhoto';
 
 type GameData = {
   dog: DogProfile;
@@ -63,6 +64,14 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
     Storage.setItemAsync(ONBOARDED_KEY, JSON.stringify(hasOnboarded)).catch(() => {});
   }, [hasOnboarded]);
   const [justOnboarded, setJustOnboarded] = useState(false);
+
+  // Tidy away photos the saved profile no longer uses (replaced or removed
+  // last time). Only if the profile really was read, so a failed read never
+  // deletes the photo it points at.
+  useEffect(() => {
+    if (loadedDog.current !== null && Storage.getItemSync(DOG_KEY)) sweepDogPhotos(dog.photoUri);
+    // Once, at start-up.
+  }, []);
 
   const updateDog = useCallback((patch: Partial<DogProfile>) => {
     setDog((prev) => ({ ...prev, ...patch }));

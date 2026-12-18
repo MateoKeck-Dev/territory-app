@@ -30,6 +30,7 @@ export function FriendDenScreen({ navigation, route }: NativeStackScreenProps<Fr
 
   const load = useCallback(async () => {
     setState('loading');
+    setError(null);
     try {
       const den = await fetchFriendDen(route.params.dogId);
       if (!den) {
@@ -59,7 +60,7 @@ export function FriendDenScreen({ navigation, route }: NativeStackScreenProps<Fr
         onPress: () =>
           social
             .removeFriend(route.params.dogId)
-            .then(() => navigation.navigate('FriendsMain'))
+            .then(() => navigation.popTo('FriendsMain'))
             .catch((err) => setError(problemText(err))),
       },
     ]);
@@ -105,7 +106,7 @@ export function FriendDenScreen({ navigation, route }: NativeStackScreenProps<Fr
       )}
       {state !== 'error' && error && <Text style={{ color: colors.danger, fontSize: fontSizes.sm }}>{error}</Text>}
 
-      <Button label="Back to friends" variant="secondary" onPress={() => navigation.navigate('FriendsMain')} />
+      <Button label="Back to friends" variant="secondary" onPress={() => navigation.popTo('FriendsMain')} />
       {state !== 'gone' && <Button label={`Remove ${name}`} variant="ghost" onPress={askRemove} />}
     </ScreenContainer>
   );

@@ -43,6 +43,8 @@ const SocialContext = createContext<Social | undefined>(undefined);
 /** Which local photo is on the server, so it's uploaded once. */
 const UPLOADED_PHOTO_KEY = 'territory.uploadedPhotoUri';
 const SYNC_DELAY_MS = 1500;
+/** Signed photo links last an hour (see cloud.ts); renew well before. */
+const PHOTO_URL_RENEW_MS = 45 * 60 * 1000;
 
 /**
  * Keeps the dog's card on the server in step with the phone (name, look,
@@ -66,19 +68,33 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const den = useMemo(() => shareableDen(placements), [placements]);
   // One string so the effect runs only when something friends see changed.
   const shared = JSON.stringify([dog.name, look, den, dog.photoUri ?? null]);
-  const latest = useRef({ name: dog.name, look, den });
-  latest.current = { name: dog.name, look, den };
+  const latest = useRef({ name: dog.name, look, den, photoUri: dog.photoUri });
+  latest.current = { name: dog.name, look, den, photoUri: dog.photoUri };
+  // One sync runs at a time, so an older one can't finish last and undo a
+  // newer one (like putting back a photo that was just removed).
+  const syncing = useRef<Promise<void>>(Promise.resolve());
+  // Bumped by adding or removing a friend and by a new code: a sync that
+  // started before one of those mustn't overwrite what it changed.
+  const changes = useRef(0);
 
   useEffect(() => {
     if (!cloudConfigured) return;
     let cancelled = false;
-    const timer = setTimeout(async () => {
+    const run = async () => {
+      if (cancelled) return;
+      const startedAt = changes.current;
       try {
         await ensureSignedIn();
-        let mine = await syncMyDog(dog.name, look, den);
-        mine = await syncPhoto(mine, dog.photoUri);
+        // Always the latest profile, even if this sync waited behind another.
+        const now = latest.current;
+        let mine = await syncMyDog(now.name, now.look, now.den);
+        mine = await syncPhoto(mine, now.photoUri);
         const list = await fetchFriends();
         if (cancelled) return;
+        if (changes.current !== startedAt) {
+          setAttempt((n) => n + 1); // something changed meanwhile: fetch again
+          return;
+        }
         setCard(mine);
         setFriends(list);
         setStatus('ready');
@@ -87,6 +103,9 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
         console.warn('[friends] sync failed:', err instanceof Error ? err.message : err);
         setStatus(err instanceof CloudError && err.problem === 'not-configured' ? 'not-configured' : 'offline');
       }
+    };
+    const timer = setTimeout(() => {
+      syncing.current = syncing.current.then(run, run);
     }, SYNC_DELAY_MS);
     return () => {
       cancelled = true;
@@ -109,16 +128,21 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status !== 'ready' || photoPaths.length === 0) return;
     let cancelled = false;
-    photoUrls(photoPaths)
-      .then((urls) => {
-        if (!cancelled) setPhotos(urls);
-      })
-      .catch(() => {});
+    const sign = () =>
+      photoUrls(photoPaths)
+        .then((urls) => {
+          if (!cancelled) setPhotos(urls);
+        })
+        .catch(() => {});
+    sign();
+    // Links expire after an hour, so sign new ones before then.
+    const renew = setInterval(sign, PHOTO_URL_RENEW_MS);
     return () => {
       cancelled = true;
+      clearInterval(renew);
     };
-    // `photoKey` stands for photoPaths.
-  }, [status, photoKey]);
+    // `photoKey` stands for photoPaths; `attempt` renews them on each refresh.
+  }, [status, photoKey, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -132,17 +156,20 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
       setStatus('ready');
     }
     const friend = await addFriendByCode(code);
+    changes.current += 1;
     saveFriend(friend);
     return friend;
   }, []);
 
   const removeFriend = useCallback(async (dogId: string) => {
     await removeFriendOnServer(dogId);
+    changes.current += 1;
     forgetFriend(dogId);
   }, []);
 
   const newFriendCode = useCallback(async () => {
     const code = await resetFriendCode();
+    changes.current += 1;
     setCard((prev) => (prev ? { ...prev, friendCode: code } : prev));
   }, []);
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -24,21 +24,32 @@ export function AddFriendScreen({ navigation, route }: NativeStackScreenProps<Fr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [friend, setFriend] = useState<FriendCard | null>(null);
+  // A new link can open while this screen is up: start over for its code,
+  // and ignore an answer that comes back for the old one.
+  const current = useRef(code);
+  useEffect(() => {
+    current.current = code;
+    setFriend(null);
+    setError(null);
+    setBusy(false);
+  }, [code]);
 
   async function accept() {
     if (!code) return;
     setBusy(true);
     setError(null);
     try {
-      setFriend(await social.addFriend(code));
+      const added = await social.addFriend(code);
+      if (current.current === code) setFriend(added);
     } catch (err) {
-      setError(problemText(err));
+      if (current.current === code) setError(problemText(err));
     } finally {
-      setBusy(false);
+      if (current.current === code) setBusy(false);
     }
   }
 
-  const done = () => navigation.navigate('FriendsMain');
+  // Back to the list already underneath (or a fresh one, after a cold link).
+  const done = () => navigation.popTo('FriendsMain');
 
   if (friend) {
     return (
