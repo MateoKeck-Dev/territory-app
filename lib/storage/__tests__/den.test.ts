@@ -69,6 +69,36 @@ describe('den, store and outfits on the phone', () => {
     expect(save.getDen().placements.some((p) => p.itemId === 'royal-cushion')).toBe(true);
   });
 
+  it('never trades in a different find from the one the player was shown', () => {
+    earn(save, 0, ['royal-cushion', 'star-bandana']);
+    const shown = save.previewPurchase('disco-ball');
+    expect(shown).toMatchObject({ ok: true });
+    const offered = shown.ok ? shown.tradeIns[0].itemId : '';
+    // Before confirming, the offered find goes into the den (or onto the dog).
+    const instance = save.getDen().unplaced.find((i) => i.itemId === offered);
+    if (instance) expect(save.placeItem(instance.instanceKey, 0, 2)).toBe(true);
+    else expect(save.wearOutfit(offered)).toBe(true);
+
+    expect(save.buyItem('disco-ball', { expect: shown })).toMatchObject({ ok: false, reason: 'price-changed' });
+    expect(save.getWallet().rareItemCount).toBe(2); // nothing spent
+
+    const again = save.previewPurchase('disco-ball');
+    expect(again.ok && again.tradeIns[0].itemId).not.toBe(offered);
+    expect(save.buyItem('disco-ball', { expect: again }).ok).toBe(true);
+  });
+
+  it('a failing listener does not hide a purchase that went through', () => {
+    earn(save, 50, []);
+    const unsubscribe = save.subscribeToSaveData(() => {
+      throw new Error('screen blew up');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(save.buyItem('potted-plant').ok).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    unsubscribe();
+  });
+
   it('buys, wears and swaps outfits, one per slot, each bought once', () => {
     earn(save, 200, []);
     expect(save.wearOutfit('party-hat')).toBe(false); // not owned yet
