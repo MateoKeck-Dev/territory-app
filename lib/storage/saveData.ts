@@ -12,8 +12,11 @@ import type { LatLng } from '../game/geo';
 import type { TileState } from '../game/marks';
 import type { TileId } from '../game/tiles';
 import type { WalkProgress, WalkSummary } from '../game/walkEngine';
+import { STARTER_DEN, catalogueItem, denItem, outfitItem, type OutfitSlot, type Surface } from '../den/catalogue';
+import { canPlace, type Placement } from '../den/grid';
+import { planPurchase, type PurchasePlan, type RareInstance } from '../den/shop';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 let db: SQLiteDatabase | null = null;
 
@@ -22,7 +25,8 @@ function database(): SQLiteDatabase {
   const opened = openDatabaseSync('territory.db');
   opened.execSync('PRAGMA journal_mode = WAL;');
   const row = opened.getFirstSync<{ user_version: number }>('PRAGMA user_version');
-  if ((row?.user_version ?? 0) < SCHEMA_VERSION) {
+  const version = row?.user_version ?? 0;
+  if (version < 1) {
     opened.withTransactionSync(() => {
       opened.execSync(`
         CREATE TABLE IF NOT EXISTS tiles (
@@ -64,8 +68,58 @@ function database(): SQLiteDatabase {
           walk_id TEXT NOT NULL,
           earned_at INTEGER NOT NULL
         );
-        PRAGMA user_version = ${SCHEMA_VERSION};
+        PRAGMA user_version = 1;
       `);
+    });
+  }
+  if (version < 2) {
+    // Phase 2: the den, the store and outfits.
+    opened.withTransactionSync(() => {
+      opened.execSync(`
+        ALTER TABLE rare_items ADD COLUMN traded_at INTEGER;
+        CREATE TABLE IF NOT EXISTS owned_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          item_id TEXT NOT NULL,
+          source TEXT NOT NULL CHECK (source IN ('starter', 'bones', 'rare', 'test-purchase')),
+          acquired_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS den_placements (
+          instance_key TEXT PRIMARY KEY NOT NULL,
+          item_id TEXT NOT NULL,
+          surface TEXT NOT NULL CHECK (surface IN ('floor', 'wall', 'shelf')),
+          x INTEGER NOT NULL,
+          y INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS outfit_slots (
+          slot TEXT PRIMARY KEY NOT NULL,
+          item_id TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS purchases (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          item_id TEXT NOT NULL,
+          bones INTEGER NOT NULL DEFAULT 0,
+          rare_item_row_ids_json TEXT NOT NULL DEFAULT '[]',
+          test_cash_price TEXT,
+          at INTEGER NOT NULL
+        );
+      `);
+      const now = Date.now();
+      for (const s of STARTER_DEN) {
+        const res = opened.runSync(
+          "INSERT INTO owned_items (item_id, source, acquired_at) VALUES (?, 'starter', ?)",
+          s.itemId,
+          now,
+        );
+        opened.runSync(
+          'INSERT INTO den_placements (instance_key, item_id, surface, x, y) VALUES (?, ?, ?, ?, ?)',
+          `owned:${res.lastInsertRowId}`,
+          s.itemId,
+          s.surface,
+          s.x,
+          s.y,
+        );
+      }
+      opened.execSync('PRAGMA user_version = 2;');
     });
   }
   db = opened;
@@ -253,7 +307,7 @@ export function getWallet(): Wallet {
   const w = d.getFirstSync<{ bones: number; rare_progress: number; last_walk_day: string | null }>(
     'SELECT bones, rare_progress, last_walk_day FROM wallet WHERE id = 1',
   );
-  const rare = d.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM rare_items');
+  const rare = d.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM rare_items WHERE traded_at IS NULL');
   return {
     bones: w?.bones ?? 0,
     rareProgress: w?.rare_progress ?? 0,
@@ -264,10 +318,11 @@ export function getWallet(): Wallet {
 
 export type RareItemRow = { id: number; itemId: string; walkId: string; earnedAt: number };
 
+/** Rare finds the dog still has (traded-in ones are left out). */
 export function getRareItems(): RareItemRow[] {
   return database()
     .getAllSync<{ id: number; item_id: string; walk_id: string; earned_at: number }>(
-      'SELECT * FROM rare_items ORDER BY earned_at DESC',
+      'SELECT * FROM rare_items WHERE traded_at IS NULL ORDER BY earned_at DESC',
     )
     .map((r) => ({ id: r.id, itemId: r.item_id, walkId: r.walk_id, earnedAt: r.earned_at }));
 }
@@ -337,4 +392,225 @@ export function completeWalk(args: {
   });
   if (done) notify();
   return done;
+}
+
+// --- den, store and outfits ---------------------------------------------
+
+/** One owned copy of a den item or outfit. */
+export type OwnedInstance = {
+  instanceKey: string;
+  itemId: string;
+  source: 'starter' | 'bones' | 'rare' | 'test-purchase' | 'found';
+  acquiredAt: number;
+};
+
+function ownedInstances(d: SQLiteDatabase): OwnedInstance[] {
+  const owned = d
+    .getAllSync<{ id: number; item_id: string; source: OwnedInstance['source']; acquired_at: number }>(
+      'SELECT id, item_id, source, acquired_at FROM owned_items ORDER BY acquired_at DESC, id DESC',
+    )
+    .map((r) => ({ instanceKey: `owned:${r.id}`, itemId: r.item_id, source: r.source, acquiredAt: r.acquired_at }));
+  const found = d
+    .getAllSync<{ id: number; item_id: string; earned_at: number }>(
+      'SELECT id, item_id, earned_at FROM rare_items WHERE traded_at IS NULL ORDER BY earned_at DESC, id DESC',
+    )
+    .map((r) => ({ instanceKey: `rare:${r.id}`, itemId: r.item_id, source: 'found' as const, acquiredAt: r.earned_at }));
+  return [...owned, ...found];
+}
+
+function placements(d: SQLiteDatabase): Placement[] {
+  return d
+    .getAllSync<{ instance_key: string; item_id: string; surface: Surface; x: number; y: number }>(
+      'SELECT * FROM den_placements',
+    )
+    .map((r) => ({ instanceKey: r.instance_key, itemId: r.item_id, surface: r.surface, x: r.x, y: r.y }));
+}
+
+function equipped(d: SQLiteDatabase): Partial<Record<OutfitSlot, string>> {
+  const out: Partial<Record<OutfitSlot, string>> = {};
+  for (const r of d.getAllSync<{ slot: OutfitSlot; item_id: string }>('SELECT slot, item_id FROM outfit_slots')) {
+    out[r.slot] = r.item_id;
+  }
+  return out;
+}
+
+function rareInstances(d: SQLiteDatabase): RareInstance[] {
+  const placed = new Set(placements(d).map((p) => p.instanceKey));
+  const worn = new Set(Object.values(equipped(d)));
+  return d
+    .getAllSync<{ id: number; item_id: string; earned_at: number }>(
+      'SELECT id, item_id, earned_at FROM rare_items WHERE traded_at IS NULL',
+    )
+    .map((r) => ({
+      id: r.id,
+      itemId: r.item_id,
+      earnedAt: r.earned_at,
+      // A worn outfit is one item, so every copy of it stays while it's worn.
+      inUse: placed.has(`rare:${r.id}`) || worn.has(r.item_id),
+    }));
+}
+
+export type Den = {
+  placements: Placement[];
+  /** Den items owned but not placed. */
+  unplaced: OwnedInstance[];
+};
+
+export function getDen(): Den {
+  const d = database();
+  const placed = placements(d);
+  const placedKeys = new Set(placed.map((p) => p.instanceKey));
+  return {
+    placements: placed,
+    unplaced: ownedInstances(d).filter((i) => denItem(i.itemId) && !placedKeys.has(i.instanceKey)),
+  };
+}
+
+/**
+ * Puts an owned den item at (x, y), or moves it there. Refuses (returns
+ * false) if the spot doesn't fit or the item isn't owned.
+ */
+export function placeItem(instanceKey: string, x: number, y: number): boolean {
+  const d = database();
+  let ok = false;
+  d.withTransactionSync(() => {
+    const inst = ownedInstances(d).find((i) => i.instanceKey === instanceKey);
+    const item = inst && denItem(inst.itemId);
+    if (!inst || !item) return;
+    if (!canPlace(placements(d), inst.itemId, item.surface, x, y, instanceKey)) return;
+    d.runSync(
+      `INSERT INTO den_placements (instance_key, item_id, surface, x, y) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (instance_key) DO UPDATE SET x = excluded.x, y = excluded.y`,
+      instanceKey,
+      inst.itemId,
+      item.surface,
+      x,
+      y,
+    );
+    ok = true;
+  });
+  if (ok) notify();
+  return ok;
+}
+
+/** Puts a placed item back in the dog's things. */
+export function removeFromDen(instanceKey: string): void {
+  database().runSync('DELETE FROM den_placements WHERE instance_key = ?', instanceKey);
+  notify();
+}
+
+export type Wardrobe = {
+  /** Outfit ids the dog owns (bought or found). */
+  owned: string[];
+  equipped: Partial<Record<OutfitSlot, string>>;
+};
+
+function ownedOutfitIds(d: SQLiteDatabase): string[] {
+  return [...new Set(ownedInstances(d).map((i) => i.itemId).filter((id) => outfitItem(id)))];
+}
+
+export function getWardrobe(): Wardrobe {
+  const d = database();
+  return { owned: ownedOutfitIds(d), equipped: equipped(d) };
+}
+
+/** Wears an owned outfit in its slot, replacing what was there. */
+export function wearOutfit(itemId: string): boolean {
+  const d = database();
+  const item = outfitItem(itemId);
+  if (!item || !ownedOutfitIds(d).includes(itemId)) return false;
+  d.runSync(
+    'INSERT INTO outfit_slots (slot, item_id) VALUES (?, ?) ON CONFLICT (slot) DO UPDATE SET item_id = excluded.item_id',
+    item.slot,
+    itemId,
+  );
+  notify();
+  return true;
+}
+
+export function takeOffOutfit(slot: OutfitSlot): void {
+  database().runSync('DELETE FROM outfit_slots WHERE slot = ?', slot);
+  notify();
+}
+
+/** Rare finds the dog has, and whether each is placed or worn. */
+export function getRareInstances(): RareInstance[] {
+  return rareInstances(database());
+}
+
+/** What buying an item would cost right now (nothing is changed). */
+export function previewPurchase(itemId: string): PurchasePlan {
+  const d = database();
+  const owned = ownedOutfitIds(d);
+  return planPurchase(itemId, {
+    bones: getWallet().bones,
+    rare: rareInstances(d),
+    ownsOutfit: (id) => owned.includes(id),
+  });
+}
+
+export type PurchaseResult = PurchasePlan & { instanceKey?: string };
+
+/**
+ * Buys an item with bones or rare finds, in one transaction: the plan is
+ * worked out again inside it, so a stale preview can't overspend.
+ * `testCash` takes the item's cash price instead, as a test purchase: no
+ * money changes hands tonight (App Store payments come later).
+ */
+export function buyItem(itemId: string, opts: { testCash?: boolean } = {}): PurchaseResult {
+  const d = database();
+  let result: PurchaseResult = { ok: false, reason: 'not-for-sale' };
+  d.withTransactionSync(() => {
+    const now = Date.now();
+    const owned = ownedOutfitIds(d);
+    if (opts.testCash) {
+      const item = catalogueItem(itemId);
+      if (!item?.cashPrice) return;
+      if (item.kind === 'outfit' && owned.includes(itemId)) {
+        result = { ok: false, reason: 'already-owned' };
+        return;
+      }
+      const res = d.runSync(
+        "INSERT INTO owned_items (item_id, source, acquired_at) VALUES (?, 'test-purchase', ?)",
+        itemId,
+        now,
+      );
+      d.runSync(
+        'INSERT INTO purchases (item_id, test_cash_price, at) VALUES (?, ?, ?)',
+        itemId,
+        item.cashPrice,
+        now,
+      );
+      result = { ok: true, item, bones: 0, tradeIns: [], instanceKey: `owned:${res.lastInsertRowId}` };
+      return;
+    }
+    const w = d.getFirstSync<{ bones: number }>('SELECT bones FROM wallet WHERE id = 1');
+    const plan = planPurchase(itemId, {
+      bones: w?.bones ?? 0,
+      rare: rareInstances(d),
+      ownsOutfit: (id) => owned.includes(id),
+    });
+    if (!plan.ok) {
+      result = plan;
+      return;
+    }
+    if (plan.bones > 0) d.runSync('UPDATE wallet SET bones = bones - ? WHERE id = 1', plan.bones);
+    for (const t of plan.tradeIns) d.runSync('UPDATE rare_items SET traded_at = ? WHERE id = ?', now, t.id);
+    const res = d.runSync(
+      'INSERT INTO owned_items (item_id, source, acquired_at) VALUES (?, ?, ?)',
+      itemId,
+      plan.tradeIns.length > 0 ? 'rare' : 'bones',
+      now,
+    );
+    d.runSync(
+      'INSERT INTO purchases (item_id, bones, rare_item_row_ids_json, at) VALUES (?, ?, ?, ?)',
+      itemId,
+      plan.bones,
+      JSON.stringify(plan.tradeIns.map((t) => t.id)),
+      now,
+    );
+    result = { ...plan, instanceKey: `owned:${res.lastInsertRowId}` };
+  });
+  if (result.ok) notify();
+  return result;
 }
