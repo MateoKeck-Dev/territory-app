@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "territory-app",
+    "name": "Territory",
     "slug": "territory-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -38,7 +38,8 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "@rnmapbox/maps"
     ]
   }
 }

@@ -8,6 +8,7 @@ export type OnboardingStackParamList = {
 
 export type HomeStackParamList = {
   HomeMain: undefined;
+  Territory: undefined;
   DogProfile: undefined;
   Inventory: undefined;
   Shop: undefined;
