@@ -5,7 +5,6 @@ import type { RouteProp } from '@react-navigation/native';
 import { Button } from '../../components/Button';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useSocial } from '../../hooks/useSocial';
-import { mockInventory } from '../../mocks/items';
 import { useTheme } from '../../lib/theme';
 import type { SocialStackParamList } from '../../navigation/types';
 
@@ -15,10 +14,8 @@ export function FriendHouseScreen({ route }: { route: RouteProp<SocialStackParam
   const [left, setLeft] = useState(false);
 
   const friend = friends.find((f) => f.id === route.params.friendId);
-  // A friend's house is read-only — borrow a few items from the mock
-  // catalogue to show something placed, since we don't model per-friend
-  // houses yet.
-  const displayedItems = mockInventory.slice(0, 3);
+  // Mock until phase 3 (friends), which shows the friend's real den with
+  // the same DenScene the player decorates, read-only.
 
   function handleLeavePawPrint() {
     leavePawPrint(route.params.friendId);
@@ -46,13 +43,6 @@ export function FriendHouseScreen({ route }: { route: RouteProp<SocialStackParam
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          {displayedItems.map((item) => (
-            <Text key={item.id} style={{ fontSize: 26 }}>
-              {item.emoji}
-            </Text>
-          ))}
-        </View>
         <Text style={{ fontSize: 64 }}>🐶</Text>
       </View>
 

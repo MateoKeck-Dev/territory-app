@@ -614,3 +614,19 @@ export function buyItem(itemId: string, opts: { testCash?: boolean } = {}): Purc
   if (result.ok) notify();
   return result;
 }
+
+/**
+ * The welcome gift from onboarding: an outfit the dog owns and wears from
+ * the start. Safe to call again; it is only given once.
+ */
+export function grantWelcomeOutfit(itemId: string): void {
+  const d = database();
+  const item = outfitItem(itemId);
+  if (!item) return;
+  d.withTransactionSync(() => {
+    if (ownedOutfitIds(d).includes(itemId)) return;
+    d.runSync("INSERT INTO owned_items (item_id, source, acquired_at) VALUES (?, 'starter', ?)", itemId, Date.now());
+    d.runSync('INSERT OR IGNORE INTO outfit_slots (slot, item_id) VALUES (?, ?)', item.slot, itemId);
+  });
+  notify();
+}
