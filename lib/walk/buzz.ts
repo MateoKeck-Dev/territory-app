@@ -38,8 +38,12 @@ export async function prepareBuzz(): Promise<void> {
   }
 }
 
-const MESSAGES: Record<Exclude<TileVisitKind, 'plain'>, { title: string; body: string }> = {
-  mark: { title: 'Sniff sniff', body: 'Passed one of your marks' },
+/** What a batch of tile visits can buzz for: a tile kind, or a friend's mark. */
+export type BuzzKind = TileVisitKind | 'sniff';
+
+const MESSAGES: Record<Exclude<BuzzKind, 'plain'>, { title: string; body: string }> = {
+  mark: { title: 'Back on your trail', body: 'Passed one of your marks' },
+  sniff: { title: 'Sniff sniff', body: "Passed a friend's mark" },
   new: { title: 'New ground!', body: 'Explored a new tile' },
 };
 
@@ -47,8 +51,14 @@ const MESSAGES: Record<Exclude<TileVisitKind, 'plain'>, { title: string; body: s
  * Buzzes for the best thing that happened in a batch of tile visits.
  * Throttled so a street full of marks doesn't buzz nonstop.
  */
-export async function buzzFor(kinds: TileVisitKind[], now = Date.now()): Promise<void> {
-  const kind = kinds.includes('new') ? 'new' : kinds.includes('mark') ? 'mark' : null;
+export async function buzzFor(kinds: BuzzKind[], now = Date.now()): Promise<void> {
+  const kind = kinds.includes('new')
+    ? 'new'
+    : kinds.includes('sniff')
+      ? 'sniff'
+      : kinds.includes('mark')
+        ? 'mark'
+        : null;
   if (!kind) return;
   if (now - lastBuzzAt < MIN_BUZZ_INTERVAL_MS) return;
   lastBuzzAt = now;
@@ -67,7 +77,7 @@ export async function buzzFor(kinds: TileVisitKind[], now = Date.now()): Promise
       content: {
         ...MESSAGES[kind],
         sound: Platform.OS === 'ios' ? 'default' : false,
-        vibrate: kind === 'new' ? [0, 200, 120, 200] : [0, 250],
+        vibrate: kind === 'new' ? [0, 200, 120, 200] : kind === 'sniff' ? [0, 120, 80, 120, 80, 120] : [0, 250],
         interruptionLevel: 'active',
       },
       trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,

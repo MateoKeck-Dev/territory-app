@@ -19,7 +19,6 @@ import * as TaskManager from 'expo-task-manager';
 
 import { AUTO_END_AFTER_STILL_MS } from '../game/config';
 import { finalizeWalk, newWalkProgress, processFix, type Fix, type WalkProgress } from '../game/walkEngine';
-import type { TileVisitKind } from '../game/marks';
 import { pickRareItems } from '../game/rareItems';
 import { localDayKey } from '../game/rewards';
 import {
@@ -30,11 +29,12 @@ import {
   getActiveWalk,
   getPrivacyCenters,
   getTile,
+  getFriendMarksAt,
   getWallet,
   saveWalkProgress,
   type SavedWalk,
 } from '../storage/saveData';
-import { buzzFor, clearBuzz, notifyWalkAutoEnded, prepareBuzz } from './buzz';
+import { buzzFor, clearBuzz, notifyWalkAutoEnded, prepareBuzz, type BuzzKind } from './buzz';
 
 export const WALK_LOCATION_TASK = 'territory-walk-location-task';
 
@@ -74,14 +74,14 @@ async function ingest(locations: Location.LocationObject[]): Promise<void> {
 
   let progress = walk.progress;
   const points: { lat: number; lng: number; t: number; tooFast: boolean }[] = [];
-  const kinds: TileVisitKind[] = [];
+  const kinds: BuzzKind[] = [];
   for (const fix of fixes) {
-    const outcome = processFix(progress, fix, getTile, savedPrivacyCenters);
+    const outcome = processFix(progress, fix, getTile, savedPrivacyCenters, getFriendMarksAt);
     progress = outcome.progress;
     if (outcome.accepted) {
       points.push({ lat: fix.lat, lng: fix.lng, t: fix.t, tooFast: outcome.tooFast });
     }
-    for (const v of outcome.newVisits) kinds.push(v.kind);
+    for (const v of outcome.newVisits) kinds.push(v.sniffs ? 'sniff' : v.kind);
   }
   // Save even when no fix was accepted: standing still still moves the
   // speed reference, and losing that between batches would let a long

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MARK_LIFETIME_MS } from '../../game/config';
 import { tileAt } from '../../game/tiles';
-import { boundsOf, gridGeoJSON, marksGeoJSON, routeGeoJSON, visitsGeoJSON } from '../geojson';
+import { boundsOf, friendMarksGeoJSON, gridGeoJSON, marksGeoJSON, routeGeoJSON, visitsGeoJSON } from '../geojson';
 
 const T0 = Date.UTC(2026, 11, 18);
 const A = tileAt({ lat: 40.7128, lng: -74.006 });
@@ -58,3 +58,23 @@ describe('map geojson', () => {
     expect(boundsOf([{ lat: 1, lng: 2 }, { lat: -1, lng: 5 }])).toEqual([[2, -1], [5, 1]]);
   });
 });
+
+describe("friends' marks layer", () => {
+  it('draws one fading hexagon per tile, the freshest friend winning, and hides faded ones', () => {
+    const now = Date.UTC(2026, 11, 18);
+    const a = tileAt({ lat: 51.5, lng: -0.12 });
+    const b = tileAt({ lat: 51.51, lng: -0.12 });
+    const shapes = friendMarksGeoJSON(
+      [
+        { tile: a, markedAt: now - MARK_LIFETIME_MS / 2 },
+        { tile: a, markedAt: now - 1000 },
+        { tile: b, markedAt: now - MARK_LIFETIME_MS - 1 },
+      ],
+      now,
+    );
+    expect(shapes.features).toHaveLength(1);
+    expect(shapes.features[0].properties.tile).toBe(a);
+    expect(shapes.features[0].properties.strength).toBeGreaterThan(0.99);
+  });
+});
+

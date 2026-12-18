@@ -29,7 +29,19 @@ export type Fix = LatLng & {
   accuracy?: number | null;
 };
 
-export type TileVisit = { tile: TileId; kind: TileVisitKind; at: number };
+export type TileVisit = {
+  tile: TileId;
+  kind: TileVisitKind;
+  at: number;
+  /** Friends (dog ids) whose fresh mark was on this tile when the dog passed: sniffs. */
+  sniffs?: string[];
+};
+
+/** Friends whose mark on `tile` was fresh at time `at`. */
+export type FriendMarkLookup = (tile: TileId, at: number) => string[];
+
+/** One sniff: a friend's mark passed on a walk. */
+export type Sniff = { dog: string; tile: TileId; at: number };
 
 export type WalkProgress = {
   startedAt: number;
@@ -90,6 +102,7 @@ export function processFix(
   fix: Fix,
   lookup: TileLookup,
   savedPrivacyCenters: readonly LatLng[],
+  friendMarks?: FriendMarkLookup,
 ): FixOutcome {
   const rejected: FixOutcome = { progress, newVisits: [], accepted: false, tooFast: false };
   if (fix.accuracy != null && fix.accuracy > MAX_FIX_ACCURACY_M) return rejected;
@@ -99,7 +112,7 @@ export function processFix(
 
   if (!progress.last) {
     const next: WalkProgress = { ...progress, start, last: fix, speedRef: fix };
-    const newVisits = visitTiles(next, [tileAt(fix)], fix.t, lookup, privacyCenters);
+    const newVisits = visitTiles(next, [tileAt(fix)], fix.t, lookup, privacyCenters, friendMarks);
     return { progress: next, newVisits, accepted: true, tooFast: false };
   }
 
@@ -140,7 +153,7 @@ export function processFix(
     countedDistanceM: progress.countedDistanceM + d,
     lastStretchTooFast: false,
   };
-  const newVisits = visitTiles(next, tiles, fix.t, lookup, privacyCenters);
+  const newVisits = visitTiles(next, tiles, fix.t, lookup, privacyCenters, friendMarks);
   return { progress: next, newVisits, accepted: true, tooFast: false };
 }
 
@@ -151,13 +164,17 @@ function visitTiles(
   at: number,
   lookup: TileLookup,
   privacyCenters: readonly LatLng[],
+  friendMarks?: FriendMarkLookup,
 ): TileVisit[] {
   const seen = new Set(progress.visits.map((v) => v.tile));
   const added: TileVisit[] = [];
   for (const tile of tiles) {
     if (seen.has(tile) || isPrivateTile(tile, privacyCenters)) continue;
     seen.add(tile);
-    added.push({ tile, kind: classifyTile(lookup(tile), progress.startedAt), at });
+    const visit: TileVisit = { tile, kind: classifyTile(lookup(tile), progress.startedAt), at };
+    const sniffs = friendMarks?.(tile, at) ?? [];
+    if (sniffs.length > 0) visit.sniffs = [...new Set(sniffs)];
+    added.push(visit);
   }
   if (added.length > 0) progress.visits = [...progress.visits, ...added];
   return added;
@@ -175,8 +192,10 @@ export type WalkSummary = {
   visits: TileVisit[];
   marksPassed: number;
   newTiles: number;
-  /** Friends' marks passed (phase 3). Missing on older walks. */
+  /** Friends' marks passed. Missing on older walks. */
   sniffs?: number;
+  /** Each sniff, to send to the server, which pays both dogs. Missing on older walks. */
+  sniffList?: Sniff[];
   rewards: RewardResult;
   /** Save-data rows to write back: every visited tile gets a fresh mark. */
   tileUpdates: TileState[];
@@ -202,6 +221,11 @@ export function finalizeWalk(progress: WalkProgress, input: FinalizeInput): Walk
     countedMs >= QUALIFYING_WALK_MS || progress.countedDistanceM >= QUALIFYING_WALK_M;
   const marksPassed = visits.filter((v) => v.kind === 'mark').length;
   const newTiles = visits.filter((v) => v.kind === 'new').length;
+  // Sniffs only count on a walk that counts, and never near home (the
+  // visits above already left those tiles out).
+  const sniffList: Sniff[] = qualifies
+    ? visits.flatMap((v) => (v.sniffs ?? []).map((dog) => ({ dog, tile: v.tile, at: v.at })))
+    : [];
 
   return {
     startedAt: progress.startedAt,
@@ -214,6 +238,8 @@ export function finalizeWalk(progress: WalkProgress, input: FinalizeInput): Walk
     visits,
     marksPassed,
     newTiles,
+    sniffs: sniffList.length,
+    sniffList,
     rewards: computeRewards({
       qualifies,
       firstWalkToday: input.firstWalkToday,

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabase } from '../supabase';
-import { friendCardFromRow, sanitizeDen, type DogLook, type FriendCard } from './friendCards';
+import { friendCardFromRow, sanitizeDen, sanitizeName, type DogLook, type FriendCard } from './friendCards';
 import type { Placement } from '../den/grid';
 
 /**
@@ -158,4 +158,43 @@ export async function photoUrls(paths: string[]): Promise<Record<string, string>
     if (entry.path && entry.signedUrl) urls[entry.path] = entry.signedUrl;
   }
   return urls;
+}
+
+// --- marks and sniffs ---------------------------------------------------------
+
+/** Shares this dog's fresh marks with its friends. Never marks near home: those were never placed. */
+export async function uploadMarks(marks: { tile: string; markedAt: number }[]): Promise<void> {
+  await rpc('upload_marks', { p_marks: marks.map((m) => ({ tile: m.tile, marked_at: m.markedAt })) });
+}
+
+/** Friends' marks that haven't faded. The server never sends anyone else's. */
+export async function fetchFriendMarks(): Promise<{ dogId: string; tile: string; markedAt: number }[]> {
+  const rows = await rpc<{ dog_id: unknown; tile: unknown; marked_at: unknown }[]>('friend_marks');
+  const marks: { dogId: string; tile: string; markedAt: number }[] = [];
+  for (const r of rows ?? []) {
+    const markedAt = typeof r.marked_at === 'string' ? Date.parse(r.marked_at) : NaN;
+    if (typeof r.dog_id !== 'string' || typeof r.tile !== 'string' || !/^[0-9a-f]{15}$/.test(r.tile)) continue;
+    if (!Number.isFinite(markedAt)) continue;
+    marks.push({ dogId: r.dog_id, tile: r.tile, markedAt });
+  }
+  return marks;
+}
+
+/** Sends sniffs from walks. Returns the ones the server accepted: only those pay. */
+export async function recordSniffs(sniffs: { dog: string; tile: string; at: number }[]): Promise<{ dog: string; tile: string }[]> {
+  if (sniffs.length === 0) return [];
+  const rows = await rpc<{ dog: unknown; tile: unknown }[]>('record_sniffs', {
+    p_sniffs: sniffs.map((s) => ({ dog: s.dog, tile: s.tile, at: s.at })),
+  });
+  return (rows ?? []).filter(
+    (r): r is { dog: string; tile: string } => typeof r.dog === 'string' && typeof r.tile === 'string',
+  );
+}
+
+/** Friends who sniffed this dog's marks since last time, with how many times. */
+export async function claimSniffBonuses(): Promise<{ dogId: string; dogName: string; sniffs: number }[]> {
+  const rows = await rpc<{ dog_id: unknown; dog_name: unknown; sniffs: unknown }[]>('claim_sniff_bonuses');
+  return (rows ?? [])
+    .filter((r) => typeof r.dog_id === 'string' && typeof r.sniffs === 'number')
+    .map((r) => ({ dogId: r.dog_id as string, dogName: sanitizeName(r.dog_name), sniffs: r.sniffs as number }));
 }

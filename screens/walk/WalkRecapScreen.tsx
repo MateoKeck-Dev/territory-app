@@ -8,7 +8,8 @@ import { ProgressBar } from '../../components/ProgressBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { TerritoryMap } from '../../components/map/TerritoryMap';
 import { useDog } from '../../hooks/useDog';
-import { useActiveMarks, useWalk, useWalkQuestRewards, useWallet } from '../../hooks/useSaveData';
+import { useActiveMarks, useFriends, useWalk, useWalkQuestRewards, useWalkSniffs, useWallet } from '../../hooks/useSaveData';
+import { BONES_PER_SNIFF } from '../../lib/game/config';
 import { NEW_TILES_PER_RARE_ITEM } from '../../lib/game/config';
 import { rareItemName } from '../../lib/game/rareItems';
 import type { RewardLine } from '../../lib/game/rewards';
@@ -42,6 +43,8 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
   const { dog } = useDog();
   const { walk, route } = useWalk(navRoute.params.walkId);
   const questRewards = useWalkQuestRewards(navRoute.params.walkId);
+  const sniffs = useWalkSniffs(navRoute.params.walkId);
+  const friends = useFriends();
   const wallet = useWallet();
   const marks = useActiveMarks();
   const summary = walk?.summary ?? null;
@@ -146,6 +149,30 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
         </Card>
       )}
 
+      {(summary.sniffList?.length ?? 0) > 0 && (
+        <Card style={{ gap: 6 }}>
+          <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>SNIFFS</Text>
+          <Text style={{ color: colors.text, fontSize: fontSizes.sm }}>
+            🐽 Sniffed {sniffedNames(summary.sniffList ?? [], friends)}'s mark
+            {(summary.sniffList?.length ?? 0) === 1 ? '' : 's'}!
+          </Text>
+          {sniffs.paid.map((p) => (
+            <View key={p.id} style={styles.questRow}>
+              <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm, flex: 1 }}>
+                {p.dogName} × {p.sniffs}
+              </Text>
+              <Text style={{ color: colors.text, fontSize: fontSizes.sm, fontWeight: fontWeights.bold }}>+{p.bones} bones</Text>
+            </View>
+          ))}
+          {sniffs.waiting > 0 && (
+            <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>
+              Both dogs get {BONES_PER_SNIFF} bones a sniff once Territory has checked it. That happens the next time
+              you're online.
+            </Text>
+          )}
+        </Card>
+      )}
+
       <Card style={{ gap: 6 }}>
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>NEXT RARE ITEM</Text>
         <ProgressBar progress={wallet.rareProgress / NEW_TILES_PER_RARE_ITEM} />
@@ -163,6 +190,12 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
       <Button label="Done" size="lg" onPress={closeFlow} />
     </ScreenContainer>
   );
+}
+
+/** "Rex", "Rex and Pepper" or "Rex, Pepper and Ada", from friends on this phone. */
+function sniffedNames(list: { dog: string }[], friends: { dogId: string; dogName: string }[]): string {
+  const names = [...new Set(list.map((s) => friends.find((f) => f.dogId === s.dog)?.dogName ?? 'a friend'))];
+  return names.length <= 1 ? (names[0] ?? 'a friend') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

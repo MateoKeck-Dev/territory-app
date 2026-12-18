@@ -7,11 +7,11 @@
  */
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
-import { PRIVACY_ZONE_MEMORY_MS } from '../game/config';
+import { BONES_PER_SNIFF, MARK_LIFETIME_MS, PRIVACY_ZONE_MEMORY_MS, SNIFF_SEND_WITHIN_MS } from '../game/config';
 import type { LatLng } from '../game/geo';
 import type { TileState } from '../game/marks';
 import type { TileId } from '../game/tiles';
-import type { WalkProgress, WalkSummary } from '../game/walkEngine';
+import type { Sniff, WalkProgress, WalkSummary } from '../game/walkEngine';
 import { STARTER_DEN, catalogueItem, denItem, outfitItem, type OutfitSlot, type Surface } from '../den/catalogue';
 import { canPlace, type Placement } from '../den/grid';
 import { planPurchase, type PurchasePlan, type RareInstance } from '../den/shop';
@@ -33,7 +33,7 @@ import {
   type WalkFact,
 } from '../quests/quests';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 let db: SQLiteDatabase | null = null;
 
@@ -164,6 +164,39 @@ function database(): SQLiteDatabase {
           updated_at INTEGER NOT NULL
         );
         PRAGMA user_version = 3;
+      `);
+    });
+  }
+  if (version < 4) {
+    // Phase 3: friends' marks and sniffs.
+    opened.withTransactionSync(() => {
+      opened.execSync(`
+        CREATE TABLE IF NOT EXISTS friend_marks (
+          dog_id TEXT NOT NULL,
+          tile TEXT NOT NULL,
+          marked_at INTEGER NOT NULL,
+          PRIMARY KEY (dog_id, tile)
+        );
+        CREATE INDEX IF NOT EXISTS friend_marks_tile ON friend_marks (tile);
+        CREATE TABLE IF NOT EXISTS pending_sniffs (
+          dog_id TEXT NOT NULL,
+          tile TEXT NOT NULL,
+          at INTEGER NOT NULL,
+          walk_id TEXT NOT NULL,
+          PRIMARY KEY (dog_id, tile, walk_id)
+        );
+        CREATE TABLE IF NOT EXISTS sniff_rewards (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kind TEXT NOT NULL CHECK (kind IN ('sniffed', 'was-sniffed')),
+          dog_id TEXT NOT NULL,
+          dog_name TEXT NOT NULL,
+          sniffs INTEGER NOT NULL,
+          bones INTEGER NOT NULL,
+          walk_id TEXT,
+          at INTEGER NOT NULL,
+          seen INTEGER NOT NULL DEFAULT 0
+        );
+        PRAGMA user_version = 4;
       `);
     });
   }
@@ -423,6 +456,16 @@ export function completeWalk(args: {
       args.summary.qualifies ? 1 : 0,
       args.walkDay,
     );
+    // Sniffs wait here until the server has checked them; it pays both dogs.
+    for (const sniff of args.summary.sniffList ?? []) {
+      d.runSync(
+        'INSERT OR IGNORE INTO pending_sniffs (dog_id, tile, at, walk_id) VALUES (?, ?, ?, ?)',
+        sniff.dog,
+        sniff.tile,
+        sniff.at,
+        args.walkId,
+      );
+    }
     for (const itemId of args.rareItemIds) {
       d.runSync(
         'INSERT INTO rare_items (item_id, walk_id, earned_at) VALUES (?, ?, ?)',
@@ -886,3 +929,206 @@ export function getRewardsForWalk(walkId: string): PaidReward[] {
     )
     .map((r) => ({ key: r.key, kind: r.kind, title: r.title, bones: r.bones, rareItemIds: JSON.parse(r.rare_item_ids_json), at: r.at }));
 }
+
+// --- friends' marks and sniffs -------------------------------------------
+
+export type FriendMark = { dogId: string; tile: TileId; markedAt: number };
+
+/** Replaces the saved copy of friends' marks with the server's. */
+export function setFriendMarks(marks: FriendMark[]): void {
+  const d = database();
+  d.withTransactionSync(() => {
+    d.runSync('DELETE FROM friend_marks');
+    for (const m of marks) {
+      d.runSync(
+        `INSERT INTO friend_marks (dog_id, tile, marked_at) VALUES (?, ?, ?)
+         ON CONFLICT (dog_id, tile) DO UPDATE SET marked_at = MAX(marked_at, excluded.marked_at)`,
+        m.dogId,
+        m.tile,
+        m.markedAt,
+      );
+    }
+  });
+  notify();
+}
+
+/** Friends' marks that haven't faded by `now`, for the map. */
+export function getFriendMarks(now = Date.now()): FriendMark[] {
+  return database()
+    .getAllSync<{ dog_id: string; tile: string; marked_at: number }>(
+      `SELECT fm.dog_id, fm.tile, fm.marked_at FROM friend_marks fm
+       JOIN friends f ON f.dog_id = fm.dog_id
+       WHERE fm.marked_at > ?`,
+      now - MARK_LIFETIME_MS,
+    )
+    .map((r) => ({ dogId: r.dog_id, tile: r.tile, markedAt: r.marked_at }));
+}
+
+/** Friends whose mark on `tile` was fresh at `at`: a sniff, if the dog passes. */
+export function getFriendMarksAt(tile: TileId, at: number): string[] {
+  return database()
+    .getAllSync<{ dog_id: string }>(
+      `SELECT fm.dog_id FROM friend_marks fm JOIN friends f ON f.dog_id = fm.dog_id
+       WHERE fm.tile = ? AND fm.marked_at <= ? AND fm.marked_at > ?`,
+      tile,
+      at,
+      at - MARK_LIFETIME_MS,
+    )
+    .map((r) => r.dog_id);
+}
+
+/** This dog's marks that haven't faded, newest first, to share with friends. */
+export function getMarksToShare(now = Date.now(), limit = 2000): { tile: TileId; markedAt: number }[] {
+  return database()
+    .getAllSync<{ tile: string; marked_at: number }>(
+      'SELECT tile, marked_at FROM tiles WHERE marked_at IS NOT NULL AND marked_at > ? ORDER BY marked_at DESC LIMIT ?',
+      now - MARK_LIFETIME_MS,
+      limit,
+    )
+    .map((r) => ({ tile: r.tile, markedAt: r.marked_at }));
+}
+
+export type PendingSniff = Sniff & { walkId: string };
+
+/**
+ * Sniffs waiting for the server. Drops ones too old for it to take, and
+ * ones for dogs that aren't friends any more.
+ */
+export function getPendingSniffs(now = Date.now()): PendingSniff[] {
+  const d = database();
+  d.runSync('DELETE FROM pending_sniffs WHERE at < ?', now - SNIFF_SEND_WITHIN_MS);
+  d.runSync('DELETE FROM pending_sniffs WHERE dog_id NOT IN (SELECT dog_id FROM friends)');
+  return d
+    .getAllSync<{ dog_id: string; tile: string; at: number; walk_id: string }>(
+      'SELECT * FROM pending_sniffs ORDER BY at LIMIT 200',
+    )
+    .map((r) => ({ dog: r.dog_id, tile: r.tile, at: r.at, walkId: r.walk_id }));
+}
+
+/**
+ * Pays for the sniffs the server accepted (one bonus per friend per walk
+ * line in the ledger) and stops sending them. Sniffs it didn't accept stay
+ * a while: the friend's marks may not have reached it yet.
+ */
+export function paySniffs(sent: PendingSniff[], accepted: { dog: string; tile: string }[], now = Date.now()): number {
+  const d = database();
+  const names = new Map(getFriends().map((f) => [f.dogId, f.dogName]));
+  const ok = new Set(accepted.map((a) => `${a.dog}|${a.tile}`));
+  const paid = new Map<string, { dog: string; walkId: string; sniffs: number }>();
+  let bones = 0;
+  d.withTransactionSync(() => {
+    for (const s of sent) {
+      if (!ok.has(`${s.dog}|${s.tile}`)) continue;
+      ok.delete(`${s.dog}|${s.tile}`); // each accepted sniff pays once
+      // Only if it was still waiting: two overlapping syncs mustn't both pay.
+      const removed = d.runSync(
+        'DELETE FROM pending_sniffs WHERE dog_id = ? AND tile = ? AND walk_id = ?',
+        s.dog,
+        s.tile,
+        s.walkId,
+      );
+      if (removed.changes === 0) continue;
+      const key = `${s.dog}|${s.walkId}`;
+      const entry = paid.get(key) ?? { dog: s.dog, walkId: s.walkId, sniffs: 0 };
+      entry.sniffs++;
+      paid.set(key, entry);
+    }
+    for (const p of paid.values()) {
+      const b = p.sniffs * BONES_PER_SNIFF;
+      bones += b;
+      d.runSync(
+        `INSERT INTO sniff_rewards (kind, dog_id, dog_name, sniffs, bones, walk_id, at, seen)
+         VALUES ('sniffed', ?, ?, ?, ?, ?, ?, 1)`,
+        p.dog,
+        names.get(p.dog) ?? 'A friend',
+        p.sniffs,
+        b,
+        p.walkId,
+        now,
+      );
+    }
+    if (bones > 0) d.runSync('UPDATE wallet SET bones = bones + ? WHERE id = 1', bones);
+  });
+  if (bones > 0) notify();
+  return bones;
+}
+
+/** Bonuses for friends sniffing this dog's marks, as the server hands them over. */
+export function payWasSniffed(claims: { dogId: string; dogName: string; sniffs: number }[], now = Date.now()): number {
+  const d = database();
+  let bones = 0;
+  d.withTransactionSync(() => {
+    for (const c of claims) {
+      if (!Number.isInteger(c.sniffs) || c.sniffs <= 0) continue;
+      const b = c.sniffs * BONES_PER_SNIFF;
+      bones += b;
+      d.runSync(
+        `INSERT INTO sniff_rewards (kind, dog_id, dog_name, sniffs, bones, walk_id, at) VALUES ('was-sniffed', ?, ?, ?, ?, NULL, ?)`,
+        c.dogId,
+        sanitizeName(c.dogName),
+        c.sniffs,
+        b,
+        now,
+      );
+    }
+    if (bones > 0) d.runSync('UPDATE wallet SET bones = bones + ? WHERE id = 1', bones);
+  });
+  if (bones > 0) notify();
+  return bones;
+}
+
+export type SniffReward = {
+  id: number;
+  kind: 'sniffed' | 'was-sniffed';
+  dogId: string;
+  dogName: string;
+  sniffs: number;
+  bones: number;
+  walkId: string | null;
+  at: number;
+};
+
+type SniffRewardRow = {
+  id: number;
+  kind: 'sniffed' | 'was-sniffed';
+  dog_id: string;
+  dog_name: string;
+  sniffs: number;
+  bones: number;
+  walk_id: string | null;
+  at: number;
+};
+
+const toSniffReward = (r: SniffRewardRow): SniffReward => ({
+  id: r.id,
+  kind: r.kind,
+  dogId: r.dog_id,
+  dogName: r.dog_name,
+  sniffs: r.sniffs,
+  bones: r.bones,
+  walkId: r.walk_id,
+  at: r.at,
+});
+
+/** Sniff bones paid for a walk, and how many of its sniffs still wait for the server. */
+export function getWalkSniffs(walkId: string): { paid: SniffReward[]; waiting: number } {
+  const d = database();
+  const paid = d
+    .getAllSync<SniffRewardRow>("SELECT * FROM sniff_rewards WHERE kind = 'sniffed' AND walk_id = ? ORDER BY id", walkId)
+    .map(toSniffReward);
+  const waiting = d.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM pending_sniffs WHERE walk_id = ?', walkId)?.n ?? 0;
+  return { paid, waiting };
+}
+
+/** Friends who sniffed this dog's marks, not yet shown on Home. */
+export function getUnseenWasSniffed(): SniffReward[] {
+  return database()
+    .getAllSync<SniffRewardRow>("SELECT * FROM sniff_rewards WHERE kind = 'was-sniffed' AND seen = 0 ORDER BY id")
+    .map(toSniffReward);
+}
+
+export function markSniffNewsSeen(): void {
+  database().runSync("UPDATE sniff_rewards SET seen = 1 WHERE kind = 'was-sniffed' AND seen = 0");
+  notify();
+}
+

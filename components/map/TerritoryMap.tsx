@@ -27,6 +27,7 @@ import type { TileId } from '../../lib/game/tiles';
 import {
   boundsOf,
   gridGeoJSON,
+  friendMarksGeoJSON,
   marksGeoJSON,
   routeGeoJSON,
   visitsGeoJSON,
@@ -50,6 +51,8 @@ const MAP_IMAGES = {
 
 type Props = {
   marks: readonly TileState[];
+  /** Friends' marks (never strangers'): walk past one for a sniff. */
+  friendMarks?: readonly { tile: TileId; markedAt: number }[];
   /** Recap mode: the walk's route and the tiles it passed. */
   route?: readonly { lat: number; lng: number; tooFast: boolean }[];
   visits?: readonly { tile: TileId; kind: TileVisitKind }[];
@@ -62,12 +65,16 @@ type Props = {
   style?: StyleProp<ViewStyle>;
 };
 
-export function TerritoryMap({ marks, route, visits, followUser = false, now, targetTile, style }: Props) {
+export function TerritoryMap({ marks, friendMarks, route, visits, followUser = false, now, targetTile, style }: Props) {
   const { colors, fontSizes } = useTheme();
   const [grid, setGrid] = useState<Polygons>({ type: 'FeatureCollection', features: [] });
 
   const drawnAt = now ?? Date.now();
   const markShapes = useMemo(() => marksGeoJSON(marks, drawnAt), [marks, drawnAt]);
+  const friendShapes = useMemo(
+    () => (friendMarks && friendMarks.length > 0 ? friendMarksGeoJSON(friendMarks, drawnAt) : null),
+    [friendMarks, drawnAt],
+  );
   const visitShapes = useMemo(() => (visits ? visitsGeoJSON(visits) : null), [visits]);
   const targetShape = useMemo(
     () => (targetTile ? visitsGeoJSON([{ tile: targetTile, kind: 'new' }]) : null),
@@ -154,6 +161,19 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, ta
           style={{ lineColor: mapPalette.gridLine, lineWidth: 1, lineOpacity: 0.55 }}
         />
       </ShapeSource>
+
+      {!visitShapes && friendShapes && (
+        <ShapeSource id="friend-mark-tiles" shape={friendShapes}>
+          <FillLayer
+            id="friend-mark-tiles-fill"
+            style={{
+              fillColor: mapPalette.friendMark,
+              fillOpacity: ['*', 0.4, ['get', 'strength']],
+              fillOutlineColor: mapPalette.friendMarkOutline,
+            }}
+          />
+        </ShapeSource>
+      )}
 
       {!visitShapes && (
         <>

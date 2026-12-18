@@ -6,6 +6,9 @@ import {
   getActiveWalk,
   getDen,
   getFriends,
+  getFriendMarks,
+  getUnseenWasSniffed,
+  getWalkSniffs,
   getQuestBoard,
   getRewardsForWalk,
   getWardrobe,
@@ -17,6 +20,8 @@ import {
   getWallet,
   subscribeToSaveData,
   type Den,
+  type FriendMark,
+  type SniffReward,
   type PaidReward,
   type QuestBoard,
   type RareItemRow,
@@ -55,6 +60,22 @@ function useSaveDataQuery<T>(read: () => T): T {
 /** Friends saved on this phone (refreshed from the server when online). */
 export function useFriends(): FriendCard[] {
   return useSaveDataQuery(getFriends);
+}
+
+/** Friends' marks that haven't faded, for the map. */
+export function useFriendMarks(): FriendMark[] {
+  return useSaveDataQuery(getFriendMarks);
+}
+
+/** Sniff bones paid for a walk, and how many of its sniffs still wait for the server. */
+export function useWalkSniffs(walkId: string): { paid: SniffReward[]; waiting: number } {
+  const read = useCallback(() => getWalkSniffs(walkId), [walkId]);
+  return useSaveDataQuery(read);
+}
+
+/** Friends who sniffed your dog's marks, not yet shown. */
+export function useWasSniffedNews(): SniffReward[] {
+  return useSaveDataQuery(getUnseenWasSniffed);
 }
 
 export function useWallet(): Wallet {
