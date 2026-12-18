@@ -56,6 +56,12 @@ export type WalkProgress = {
    * tracker tell "the phone went quiet" from "GPS was poor while walking".
    */
   lastSeenAt?: number;
+  /**
+   * Start of the current run of good fixes, set by the tracker when good
+   * GPS comes back after a long poor stretch. What happened during the
+   * poor stretch is unknown, so it never counts as standing still.
+   */
+  stillFrom?: number;
 };
 
 export type TileLookup = (tile: TileId) => TileState | undefined;
