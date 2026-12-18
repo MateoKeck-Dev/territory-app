@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import type { RouteProp } from '@react-navigation/native';
+import { useFocusEffect, type RouteProp } from '@react-navigation/native';
 
 import { ProgressBar } from '../../components/ProgressBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -46,10 +46,13 @@ export function QuestsScreen({ route }: { route: RouteProp<QuestsStackParamList,
   const [tab, setTab] = useState<Tab>(route.params?.tab === 'achievements' ? 'Achievements' : 'Quests');
   const board = useQuestBoard();
 
-  // Anything finished away from a walk (like decorating the den) pays out here.
-  useEffect(() => {
-    settleQuests(Date.now(), null);
-  }, []);
+  // Anything finished away from a walk (like decorating the den) pays out
+  // here, each time the tab comes back into view.
+  useFocusEffect(
+    useCallback(() => {
+      settleQuests(Date.now(), null);
+    }, []),
+  );
 
   const card = { backgroundColor: colors.surface, borderRadius: radii.lg, borderColor: colors.border, padding: spacing.md };
   const title = { color: colors.text, fontSize: fontSizes.sm, fontWeight: fontWeights.bold } as const;
@@ -82,9 +85,7 @@ export function QuestsScreen({ route }: { route: RouteProp<QuestsStackParamList,
                     <>
                       <ProgressBar progress={q.progress / q.quest.goal} />
                       <Text style={muted}>
-                        {q.quest.id === 'distance-today'
-                          ? `${formatDistance(q.progress)} of ${formatDistance(q.quest.goal)}`
-                          : `${q.progress} of ${q.quest.goal}`}
+                        {`${q.progress} of ${q.quest.goal}`}
                       </Text>
                     </>
                   )}

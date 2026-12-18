@@ -7,10 +7,10 @@
  */
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
-import { PRIVACY_ZONE_MEMORY_MS } from '../game/config';
-import type { LatLng } from '../game/geo';
+import { PRIVACY_RADIUS_M, PRIVACY_ZONE_MEMORY_MS } from '../game/config';
+import { isNearAny, type LatLng } from '../game/geo';
 import type { TileState } from '../game/marks';
-import type { TileId } from '../game/tiles';
+import { tileCenter, type TileId } from '../game/tiles';
 import type { WalkProgress, WalkSummary } from '../game/walkEngine';
 import { STARTER_DEN, catalogueItem, denItem, outfitItem, type OutfitSlot, type Surface } from '../den/catalogue';
 import { canPlace, type Placement } from '../den/grid';
@@ -751,18 +751,30 @@ function lifetime(d: SQLiteDatabase): Lifetime {
   };
 }
 
-/** This week's star tile: picked once, then kept for the week. */
-function targetTile(d: SQLiteDatabase, now: number): string | null {
+/**
+ * This week's star tile: picked once, then kept for the week. If a walk
+ * has since started or ended near it, it is picked again (unless it was
+ * already found), so the star never sits by someone's door and the
+ * quest stays one a walk can finish.
+ */
+function targetTile(d: SQLiteDatabase, now: number, facts: WalkFact[]): string | null {
   const week = periodKey('week', now);
+  const privacy = getPrivacyCenters(now);
   const saved = d.getFirstSync<{ tile: string | null }>('SELECT tile FROM quest_targets WHERE week_key = ?', week);
-  if (saved) return saved.tile;
+  if (saved?.tile) {
+    const weekStart = startOfPeriod('week', now);
+    const found = facts.some((f) => f.endedAt >= weekStart && f.tiles.includes(saved.tile!));
+    if (found || !isNearAny(tileCenter(saved.tile), privacy, PRIVACY_RADIUS_M)) return saved.tile;
+    d.runSync('DELETE FROM quest_targets WHERE week_key = ?', week);
+  }
   const recent = d
     .getAllSync<{ tile: string }>('SELECT tile FROM tiles WHERE last_visited_at >= ?', now - RECENTLY_VISITED_MS)
     .map((r) => r.tile);
   if (recent.length === 0) return null; // no walks yet: try again later
   const recentSet = new Set(recent);
-  const tile = pickTargetTile(week, recent, (t) => recentSet.has(t), getPrivacyCenters(now));
-  d.runSync('INSERT OR IGNORE INTO quest_targets (week_key, tile) VALUES (?, ?)', week, tile);
+  const tile = pickTargetTile(week, recent, (t) => recentSet.has(t), privacy);
+  // No tile fits yet: use the stand-in quest, and try again next time.
+  if (tile !== null) d.runSync('INSERT OR IGNORE INTO quest_targets (week_key, tile) VALUES (?, ?)', week, tile);
   return tile;
 }
 
@@ -788,18 +800,20 @@ function paidKeys(d: SQLiteDatabase): Map<string, number> {
 function board(d: SQLiteDatabase, now: number): QuestBoard {
   const since = Math.min(startOfPeriod('week', now), startOfPeriod('month', now));
   const facts = doneWalkSummaries(d, since).map((w) => toFact(w.summary));
-  const tile = targetTile(d, now);
+  const tile = targetTile(d, now, facts);
   const paid = paidKeys(d);
   const life = lifetime(d);
+  const hasFriends = getFriendCount() > 0;
   return {
-    quests: questStates(now, facts, { hasFriends: getFriendCount() > 0, targetTile: tile }).map((q) => ({
+    quests: questStates(now, facts, { hasFriends, targetTile: tile }).map((q) => ({
       ...q,
       paid: paid.has(q.key),
     })),
-    achievements: achievementStates(life).map((a) => ({
-      ...a,
-      earnedAt: paid.get(`achievement:${a.achievement.id}`) ?? null,
-    })),
+    achievements: achievementStates(life, { hasFriends }).map((a) => {
+      const earnedAt = paid.get(`achievement:${a.achievement.id}`) ?? null;
+      // Once earned, a badge stays earned (e.g. after putting a den item away).
+      return earnedAt === null ? { ...a, earnedAt } : { ...a, earnedAt, done: true, progress: a.achievement.goal };
+    }),
     targetTile: tile,
     lifetime: life,
   };
