@@ -171,8 +171,8 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
           ))}
           {sniffs.waiting > 0 && (
             <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>
-              Both dogs get {BONES_PER_SNIFF} bones a sniff once Territory has checked it. That happens the next time
-              you're online.
+              Both dogs get {BONES_PER_SNIFF} bones a sniff once Territory has checked it. That happens when you open
+              Territory while you're online.
             </Text>
           )}
         </Card>

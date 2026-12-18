@@ -200,6 +200,19 @@ function database(): SQLiteDatabase {
       `);
     });
   }
+  if (version < 5) {
+    // Bonuses for being sniffed, by the server's id, so one sent twice
+    // (its reply was lost before we said we'd saved it) pays once.
+    opened.withTransactionSync(() => {
+      opened.execSync(`
+        CREATE TABLE IF NOT EXISTS sniff_bonus_ids (
+          id INTEGER PRIMARY KEY,
+          acked INTEGER NOT NULL DEFAULT 0
+        );
+        PRAGMA user_version = 5;
+      `);
+    });
+  }
   db = opened;
   return opened;
 }
@@ -1037,8 +1050,10 @@ export type PendingSniff = Sniff & { walkId: string };
  */
 export function getPendingSniffs(now = Date.now()): PendingSniff[] {
   const d = database();
-  d.runSync('DELETE FROM pending_sniffs WHERE at < ?', now - SNIFF_SEND_WITHIN_MS);
-  d.runSync('DELETE FROM pending_sniffs WHERE dog_id NOT IN (SELECT dog_id FROM friends)');
+  const old = d.runSync('DELETE FROM pending_sniffs WHERE at < ?', now - SNIFF_SEND_WITHIN_MS);
+  const unfriended = d.runSync('DELETE FROM pending_sniffs WHERE dog_id NOT IN (SELECT dog_id FROM friends)');
+  // An open recap shows how many sniffs wait: tell it they're gone.
+  if (old.changes > 0 || unfriended.changes > 0) notify();
   return d
     .getAllSync<{ dog_id: string; tile: string; at: number; walk_id: string }>(
       'SELECT * FROM pending_sniffs ORDER BY at LIMIT 200',
@@ -1046,21 +1061,27 @@ export function getPendingSniffs(now = Date.now()): PendingSniff[] {
     .map((r) => ({ dog: r.dog_id, tile: r.tile, at: r.at, walkId: r.walk_id }));
 }
 
+/** What the server said about a sniff it settled (see recordSniffs). */
+export type SettledSniff = { dog: string; tile: string; at: number; outcome: 'paid' | 'refused' };
+
 /**
- * Pays for the sniffs the server accepted (one bonus per friend per walk
- * line in the ledger) and stops sending them. Sniffs it didn't accept stay
- * a while: the friend's marks may not have reached it yet.
+ * Pays for the sniffs the server says count, and stops sending the ones it
+ * settled either way. Each answer names its sniff by friend, tile and time,
+ * so it pays exactly that walk's sniff, and an answer given twice (a retry
+ * after a lost reply) pays once. Sniffs it didn't answer stay a while: the
+ * friend's marks may not have reached it yet.
  */
-export function paySniffs(sent: PendingSniff[], accepted: { dog: string; tile: string }[], now = Date.now()): number {
+export function paySniffs(sent: PendingSniff[], settled: SettledSniff[], now = Date.now()): number {
   const d = database();
   const names = new Map(getFriends().map((f) => [f.dogId, f.dogName]));
-  const ok = new Set(accepted.map((a) => `${a.dog}|${a.tile}`));
+  const outcome = new Map(settled.map((r) => [`${r.dog}|${r.tile}|${r.at}`, r.outcome]));
   const paid = new Map<string, { dog: string; walkId: string; sniffs: number }>();
   let bones = 0;
+  let dropped = 0;
   d.withTransactionSync(() => {
     for (const s of sent) {
-      if (!ok.has(`${s.dog}|${s.tile}`)) continue;
-      ok.delete(`${s.dog}|${s.tile}`); // each accepted sniff pays once
+      const result = outcome.get(`${s.dog}|${s.tile}|${s.at}`);
+      if (!result) continue;
       // Only if it was still waiting: two overlapping syncs mustn't both pay.
       const removed = d.runSync(
         'DELETE FROM pending_sniffs WHERE dog_id = ? AND tile = ? AND walk_id = ?',
@@ -1069,6 +1090,10 @@ export function paySniffs(sent: PendingSniff[], accepted: { dog: string; tile: s
         s.walkId,
       );
       if (removed.changes === 0) continue;
+      if (result !== 'paid') {
+        dropped++;
+        continue;
+      }
       const key = `${s.dog}|${s.walkId}`;
       const entry = paid.get(key) ?? { dog: s.dog, walkId: s.walkId, sniffs: 0 };
       entry.sniffs++;
@@ -1090,22 +1115,37 @@ export function paySniffs(sent: PendingSniff[], accepted: { dog: string; tile: s
     }
     if (bones > 0) d.runSync('UPDATE wallet SET bones = bones + ? WHERE id = 1', bones);
   });
-  if (bones > 0) notify();
+  if (bones > 0 || dropped > 0) notify();
   return bones;
 }
 
-/** Bonuses for friends sniffing this dog's marks, as the server hands them over. */
-export function payWasSniffed(claims: { dogId: string; dogName: string; sniffs: number }[], now = Date.now()): number {
+/** A friend sniffed one of this dog's marks: the server's id for it, and who. */
+export type SniffBonus = { id: number; dogId: string; dogName: string };
+
+/**
+ * Pays bonuses for friends sniffing this dog's marks. The server hands them
+ * over again until we say we saved them (see bonusIdsToAck), so each is
+ * paid once by its id, in the same save as the bones.
+ */
+export function payWasSniffed(bonuses: SniffBonus[], now = Date.now()): number {
   const d = database();
   let bones = 0;
   d.withTransactionSync(() => {
-    for (const c of claims) {
-      if (!Number.isInteger(c.sniffs) || c.sniffs <= 0) continue;
+    const byDog = new Map<string, { dogName: string; sniffs: number }>();
+    for (const b of bonuses) {
+      if (!Number.isSafeInteger(b.id)) continue;
+      const added = d.runSync('INSERT OR IGNORE INTO sniff_bonus_ids (id) VALUES (?)', b.id);
+      if (added.changes === 0) continue; // already paid
+      const entry = byDog.get(b.dogId) ?? { dogName: b.dogName, sniffs: 0 };
+      entry.sniffs++;
+      byDog.set(b.dogId, entry);
+    }
+    for (const [dogId, c] of byDog) {
       const b = c.sniffs * BONES_PER_SNIFF;
       bones += b;
       d.runSync(
         `INSERT INTO sniff_rewards (kind, dog_id, dog_name, sniffs, bones, walk_id, at) VALUES ('was-sniffed', ?, ?, ?, ?, NULL, ?)`,
-        c.dogId,
+        dogId,
         sanitizeName(c.dogName),
         c.sniffs,
         b,
@@ -1116,6 +1156,27 @@ export function payWasSniffed(claims: { dogId: string; dogName: string; sniffs: 
   });
   if (bones > 0) notify();
   return bones;
+}
+
+/** Bonus ids saved here that the server hasn't heard we saved yet. */
+export function bonusIdsToAck(): number[] {
+  return database()
+    .getAllSync<{ id: number }>('SELECT id FROM sniff_bonus_ids WHERE acked = 0 ORDER BY id LIMIT 500')
+    .map((r) => r.id);
+}
+
+/**
+ * The server knows these are saved and won't send them again: forget
+ * them, keeping the newest few in case a reply sent before the ack lands late.
+ */
+export function markBonusesAcked(ids: number[]): void {
+  const d = database();
+  d.withTransactionSync(() => {
+    for (const id of ids) d.runSync('UPDATE sniff_bonus_ids SET acked = 1 WHERE id = ?', id);
+    d.runSync(
+      'DELETE FROM sniff_bonus_ids WHERE acked = 1 AND id NOT IN (SELECT id FROM sniff_bonus_ids ORDER BY id DESC LIMIT 500)',
+    );
+  });
 }
 
 export type SniffReward = {

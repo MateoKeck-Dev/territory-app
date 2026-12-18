@@ -74,9 +74,11 @@ export function useFriends(): FriendCard[] {
   return useSaveDataQuery(getFriends);
 }
 
+const readFriendMarks = () => getFriendMarks(Date.now());
+
 /** Friends' marks that haven't faded, for the map. */
 export function useFriendMarks(): FriendMark[] {
-  return useSaveDataQuery(getFriendMarks);
+  return useFadingMarks(readFriendMarks, (m) => m.markedAt);
 }
 
 /** Sniff bones paid for a walk, and how many of its sniffs still wait for the server. */
@@ -125,21 +127,31 @@ const readActiveMarks = () => getMarkedTiles(Date.now() - MARK_LIFETIME_MS);
 
 /** Tiles with one of this dog's marks that hasn't faded yet. */
 export function useActiveMarks(): TileState[] {
+  return useFadingMarks(readActiveMarks, (m) => m.markedAt);
+}
+
+/**
+ * Reads marks, and reads again when the oldest one fades: marks fade with
+ * time, not only when save data changes, so counts and the map stay right
+ * on a screen left open.
+ */
+function useFadingMarks<T>(reader: () => T[], markedAt: (m: T) => number | null): T[] {
   // Bumping `expired` gives a new reader, which makes the query re-read.
   const [expired, setExpired] = useState(0);
-  const read = useCallback(() => readActiveMarks(), [expired]); // eslint-disable-line react-hooks/exhaustive-deps
+  const read = useCallback(() => reader(), [reader, expired]); // eslint-disable-line react-hooks/exhaustive-deps
   const marks = useSaveDataQuery(read);
 
-  // Marks fade with time, not only when save data changes: re-read when the
-  // oldest one expires so counts and the map stay right on an open screen.
   useEffect(() => {
     let oldest = Infinity;
-    for (const m of marks) if (m.markedAt !== null && m.markedAt < oldest) oldest = m.markedAt;
+    for (const m of marks) {
+      const at = markedAt(m);
+      if (at !== null && at < oldest) oldest = at;
+    }
     if (!Number.isFinite(oldest)) return;
     const wait = Math.max(1000, Math.min(oldest + MARK_LIFETIME_MS - Date.now() + 1000, 2 ** 31 - 1));
     const timer = setTimeout(() => setExpired((n) => n + 1), wait);
     return () => clearTimeout(timer);
-  }, [marks]);
+  }, [marks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return marks;
 }

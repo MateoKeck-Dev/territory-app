@@ -28,17 +28,17 @@ Like phases 1 and 2, this is covered by tests, the typecheck and a web preview, 
   - The phone buzzes with its own pattern, and the recap lists who you sniffed.
   - After the walk, the app sends the sniffs. The server checks that the mark was really there and caps sniffs at 10 a day. **Both dogs get 3 bones per sniff.** You are paid once the server accepts; your friend collects theirs the next time their app syncs and sees "Pepper sniffed Biscuit's marks!" on Home.
   - Sniffs only count on a walk that counts, and never near where the walk started or ended.
-- **No account needed.** The app signs in as a guest, so friends work straight away. Sign-up in onboarding is now optional. If you sign up later, the email is added to the guest account, so the dog and its friends carry over.
-- **Works offline and without a server.** Friends are cached on the phone. Sniffs wait up to 2 days to be sent. With no Supabase config, the Friends tab says friends are off, and the rest of the game works as before.
+- **No account needed.** The app signs in as a guest, so friends work straight away. Sign-up in onboarding is now optional. If you sign up later, the email is added to the guest account. Signing back in with it on a new phone isn't built yet, so for now an email doesn't let you recover the dog (see account recovery below).
+- **Works offline and without a server.** Friends are cached on the phone. Sniffs wait up to 2 days to be sent. Both sides of a sniff are safe to retry: a lost reply never loses or doubles bones. With no Supabase config, the Friends tab says friends are off, and the rest of the game works as before.
 - **What friends can see**: your dog's name, photo, look, den and fresh marks. Never your walks, distances, bones or streaks, and never your name.
 - **Quests** (the **Quests** tab, which replaces the mock Challenges tab and its leaderboard):
-  - **Daily:** "Go for a walk" every day (+10 bones), plus two of these: take a detour into a new tile, pass 5 of your own marks, sniff a friend's mark (only if you have friends), walk 1 km over as many walks as you like, or two walks. Each pays +10 to +15 bones.
+  - **Daily:** "Go for a walk" every day (+10 bones), plus two of these: take a detour into a new tile, pass 5 of your own marks, sniff a friend's mark (only if you have friends), or two walks. Each pays +10 to +15 bones.
   - **Weekly:** "Find the star tile", a specific tile 300–600 m from where you usually walk, drawn as a star on the map (pays a rare find), or 10 new tiles (+40 bones). Plus "Walk on 3 different days" (+40).
   - **Monthly:** walk on 12 different days, and visit 30 new tiles. Each pays a rare find.
-  - Distance only appears in one daily quest, and it adds up across short walks.
+  - No quest asks for distance: that's left to lifetime badges, so short walks never miss out.
 - **Achievements** (the second Quests tab): 17 lifetime badges, such as *Regular* (walk on 7 days), *Explorer* (250 tiles), *Hello, friend* (first sniff) and *Interior decorator* (10 things in the den). They pay bones or rare finds and are only ever shown to you.
 - **Quests and achievements finished by a walk** show on its recap. Home shows today's quests.
-- **Save data** is now schema version 4. Older phones are upgraded in place.
+- **Save data** is now schema version 5. Older phones are upgraded in place.
 
 ### Set up friends (one time)
 
@@ -56,9 +56,9 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
 
 ### Phase 3 decisions to confirm
 
-- **Guest accounts.** Friends need the server to know which dog is which, but the brief doesn't mention accounts. The app makes an anonymous Supabase session so nobody has to sign up. Deleting the app loses a guest's dog unless they added an email.
+- **Guest accounts.** Friends need the server to know which dog is which, but the brief doesn't mention accounts. The app makes an anonymous Supabase session so nobody has to sign up. Deleting the app loses the dog, even with an email added, until sign-in on a new phone is built.
 - **Sniff bonus is 3 bones** to each dog, at most 10 sniffs a day per dog. See `BONES_PER_SNIFF` in `lib/game/config.ts` and `max_sniffs_per_day` in the migration.
-- **Daily quests are about variety** and distance is mostly left to badges, as the brief suggested. The one distance quest is 1 km in total over the day.
+- **Daily quests are about variety** and distance is left to badges, as the brief suggested.
 - **Removing a friend** is quiet: the other dog isn't told, and their den just closes.
 
 ## What's left before release
@@ -87,7 +87,7 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
   - two phones becoming friends and sniffing each other.
 - **Apply migration 005 and turn on anonymous sign-ins** in the real Supabase project (above). Then retire the old public tables listed in territory-api's TODO. `territory_claims` is readable by everyone and the old schema stores full routes and `profiles.first_name`. That goes against the privacy rules.
 - **Universal links** (`https://…/friend/CODE`), so a shared link opens the app or the store page for people who don't have the app yet. Today's `territoryapp://` links only work with the app installed.
-- **Account recovery.** A guest can add an email during onboarding or later from the dog's profile ("Keep … safe with an email"). Signing in on a new phone is still missing, and a guest who never added an email loses their dog with the phone.
+- **Account recovery.** A guest can add an email during onboarding or later from the dog's profile ("Add an email for …"). Signing in with it on a new phone is still missing, so today everyone loses their dog with the phone, email or not.
 - **Tidy unused photos on the server.** The app never deletes a just-uploaded photo when the card update fails (the server may have saved it anyway), and deleting an old photo can fail after the card has moved on. Either way a file can stay in the `dog-photos` bucket with no card pointing at it (nobody else can read it). A scheduled server job should delete files no card points at.
 - **Refuse newer saves.** Once there is more than one released version, the app should refuse to open a save written by a newer version (a higher `user_version` than it knows), rather than misread it. Today it opens any save.
 - **Real art.** Replace the placeholder PNGs (same file names) with the GPT Image art from the *Territory art prompt* doc.

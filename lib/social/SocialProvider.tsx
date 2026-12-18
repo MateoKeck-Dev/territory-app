@@ -5,8 +5,11 @@ import Storage from 'expo-sqlite/kv-store';
 import { useDog } from '../../hooks/useDog';
 import { useDen, useFriends, useRecentWalks, useWardrobe } from '../../hooks/useSaveData';
 import {
+  bonusIdsToAck,
   forgetFriend,
+  getFriendMarks,
   getMarksToShare,
+  markBonusesAcked,
   getPendingSniffs,
   paySniffs,
   payWasSniffed,
@@ -16,6 +19,7 @@ import {
 } from '../storage/saveData';
 import {
   CloudError,
+  ackSniffBonuses,
   addFriendByCode,
   claimSniffBonuses,
   fetchFriendMarks,
@@ -93,7 +97,12 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const changes = useRef(0);
 
   useEffect(() => {
-    if (!cloudConfigured) return;
+    if (!cloudConfigured) {
+      // Friends are off in this build: don't keep showing (or sniffing)
+      // friends' marks saved while they were on.
+      if (getFriendMarks().length > 0) setFriendMarks([]);
+      return;
+    }
     let cancelled = false;
     const run = async () => {
       if (cancelled) return;
@@ -112,13 +121,21 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
         }
         setCard(mine);
         setFriends(list);
-        await syncMarksAndSniffs();
-        if (cancelled) return;
         setStatus('ready');
       } catch (err) {
         if (cancelled) return;
         console.warn('[friends] sync failed:', err instanceof Error ? err.message : err);
         setStatus(err instanceof CloudError && err.problem === 'not-configured' ? 'not-configured' : 'offline');
+        return;
+      }
+      // Separate, so a problem with marks or sniffs doesn't take down
+      // friends and their photos. Whatever didn't settle is tried next time.
+      if (cancelled) return; // a newer sync is queued and will do this
+      try {
+        await syncMarksAndSniffs();
+      } catch (err) {
+        if (cancelled) return;
+        console.warn('[friends] marks and sniffs sync failed:', err instanceof Error ? err.message : err);
       }
     };
     const timer = setTimeout(() => {
@@ -175,6 +192,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     const friend = await addFriendByCode(code);
     changes.current += 1;
     saveFriend(friend);
+    setAttempt((n) => n + 1); // fetch the new friend's marks now
     return friend;
   }, []);
 
@@ -207,7 +225,18 @@ async function syncMarksAndSniffs(now = Date.now()): Promise<void> {
   setFriendMarks(await fetchFriendMarks());
   const pending = getPendingSniffs(now);
   if (pending.length > 0) paySniffs(pending, await recordSniffs(pending), now);
+  // Bonuses come again until we say they're saved, and each pays once by
+  // its id, so neither a lost reply nor a crash loses or doubles them.
+  await ackSaved();
   payWasSniffed(await claimSniffBonuses(), now);
+  await ackSaved();
+}
+
+async function ackSaved(): Promise<void> {
+  const ids = bonusIdsToAck();
+  if (ids.length === 0) return;
+  await ackSniffBonuses(ids);
+  markBonusesAcked(ids);
 }
 
 /** Uploads a new photo, or takes a removed one down. */

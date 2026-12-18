@@ -81,6 +81,12 @@ export async function buzzFor(kinds: BuzzKind[], now = Date.now()): Promise<void
     if (AppState.currentState === 'active') {
       if (kind === 'new') {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else if (kind === 'sniff') {
+        // Three quick taps, like the pocket pattern, so it feels different from your own mark.
+        for (let i = 0; i < 3; i++) {
+          if (i > 0) await new Promise((resolve) => setTimeout(resolve, 110));
+          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
       }

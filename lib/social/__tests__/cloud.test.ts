@@ -54,6 +54,7 @@ vi.mock('../../supabase', () => ({ supabase: server.client }));
 import {
   CloudError,
   addFriendByCode,
+  ackSniffBonuses,
   claimSniffBonuses,
   fetchFriendMarks,
   recordSniffs,
@@ -195,20 +196,41 @@ describe('marks and sniffs on the server', () => {
     ]);
   });
 
-  it('sends sniffs and returns only the accepted ones', async () => {
+  it('sends sniffs and returns what the server settled, with each time', async () => {
     expect(await recordSniffs([])).toEqual([]);
     expect(server.state.calls).toEqual([]); // nothing to send, no call
 
-    server.state.rpc.record_sniffs = () => ({ data: [{ dog: 'rex', tile: 't1' }, { dog: null, tile: 't2' }] });
-    expect(await recordSniffs([{ dog: 'rex', tile: 't1', at: 5 }])).toEqual([{ dog: 'rex', tile: 't1' }]);
+    server.state.rpc.record_sniffs = () => ({
+      data: [
+        { dog: 'rex', tile: 't1', at: 5, outcome: 'paid' },
+        { dog: 'rex', tile: 't2', at: '6', outcome: 'refused' },
+        { dog: null, tile: 't3', at: 7, outcome: 'paid' },
+        { dog: 'rex', tile: 't4', at: 8, outcome: 'maybe' },
+      ],
+    });
+    expect(await recordSniffs([{ dog: 'rex', tile: 't1', at: 5 }])).toEqual([
+      { dog: 'rex', tile: 't1', at: 5, outcome: 'paid' },
+      { dog: 'rex', tile: 't2', at: 6, outcome: 'refused' },
+    ]);
     expect(server.state.calls[0].args).toEqual({ p_sniffs: [{ dog: 'rex', tile: 't1', at: 5 }] });
   });
 
-  it('collects bonuses for being sniffed', async () => {
+  it('collects bonuses for being sniffed one by one, and says when they are saved', async () => {
     server.state.rpc.claim_sniff_bonuses = () => ({
-      data: [{ dog_id: 'rex', dog_name: '  Rex ', sniffs: 2 }, { dog_id: 'x', dog_name: 'X', sniffs: '9' }],
+      data: [
+        { id: 11, dog_id: 'rex', dog_name: '  Rex ' },
+        { id: '12', dog_id: 'rex', dog_name: 'Rex' },
+        { id: null, dog_id: 'x', dog_name: 'X' },
+      ],
     });
-    expect(await claimSniffBonuses()).toEqual([{ dogId: 'rex', dogName: 'Rex', sniffs: 2 }]);
+    expect(await claimSniffBonuses()).toEqual([
+      { id: 11, dogId: 'rex', dogName: 'Rex' },
+      { id: 12, dogId: 'rex', dogName: 'Rex' },
+    ]);
+    server.state.rpc.ack_sniff_bonuses = () => ({ data: null });
+    await ackSniffBonuses([]);
+    await ackSniffBonuses([11, 12]);
+    expect(server.state.calls.filter((c) => c.name === 'ack_sniff_bonuses').map((c) => c.args)).toEqual([{ p_ids: [11, 12] }]);
   });
 });
 

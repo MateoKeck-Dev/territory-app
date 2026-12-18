@@ -197,21 +197,45 @@ export async function fetchFriendMarks(): Promise<{ dogId: string; tile: string;
   return marks;
 }
 
-/** Sends sniffs from walks. Returns the ones the server accepted: only those pay. */
-export async function recordSniffs(sniffs: { dog: string; tile: string; at: number }[]): Promise<{ dog: string; tile: string }[]> {
+/**
+ * Sends sniffs from walks. Returns the ones the server settled, each with
+ * its time: 'paid' ones count (also when sent before and the reply was
+ * lost), 'refused' ones never will. Others may count on a later try.
+ */
+export async function recordSniffs(
+  sniffs: { dog: string; tile: string; at: number }[],
+): Promise<{ dog: string; tile: string; at: number; outcome: 'paid' | 'refused' }[]> {
   if (sniffs.length === 0) return [];
-  const rows = await rpc<{ dog: unknown; tile: unknown }[]>('record_sniffs', {
+  const rows = await rpc<{ dog: unknown; tile: unknown; at: unknown; outcome: unknown }[]>('record_sniffs', {
     p_sniffs: sniffs.map((s) => ({ dog: s.dog, tile: s.tile, at: s.at })),
   });
-  return (rows ?? []).filter(
-    (r): r is { dog: string; tile: string } => typeof r.dog === 'string' && typeof r.tile === 'string',
-  );
+  const settled: { dog: string; tile: string; at: number; outcome: 'paid' | 'refused' }[] = [];
+  for (const r of rows ?? []) {
+    const at = typeof r.at === 'string' ? Number(r.at) : r.at;
+    if (typeof r.dog !== 'string' || typeof r.tile !== 'string' || typeof at !== 'number' || !Number.isSafeInteger(at)) continue;
+    if (r.outcome !== 'paid' && r.outcome !== 'refused') continue;
+    settled.push({ dog: r.dog, tile: r.tile, at, outcome: r.outcome });
+  }
+  return settled;
 }
 
-/** Friends who sniffed this dog's marks since last time, with how many times. */
-export async function claimSniffBonuses(): Promise<{ dogId: string; dogName: string; sniffs: number }[]> {
-  const rows = await rpc<{ dog_id: unknown; dog_name: unknown; sniffs: unknown }[]>('claim_sniff_bonuses');
-  return (rows ?? [])
-    .filter((r) => typeof r.dog_id === 'string' && typeof r.sniffs === 'number')
-    .map((r) => ({ dogId: r.dog_id as string, dogName: sanitizeName(r.dog_name), sniffs: r.sniffs as number }));
+/**
+ * Friends' sniffs of this dog's marks not yet acknowledged, one per sniff.
+ * The server sends them again until ackSniffBonuses, so nothing is lost.
+ */
+export async function claimSniffBonuses(): Promise<{ id: number; dogId: string; dogName: string }[]> {
+  const rows = await rpc<{ id: unknown; dog_id: unknown; dog_name: unknown }[]>('claim_sniff_bonuses');
+  const bonuses: { id: number; dogId: string; dogName: string }[] = [];
+  for (const r of rows ?? []) {
+    const id = typeof r.id === 'string' ? Number(r.id) : r.id;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || typeof r.dog_id !== 'string') continue;
+    bonuses.push({ id, dogId: r.dog_id, dogName: sanitizeName(r.dog_name) });
+  }
+  return bonuses;
+}
+
+/** Tells the server these bonuses are saved on the phone, so it stops sending them. */
+export async function ackSniffBonuses(ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
+  await rpc('ack_sniff_bonuses', { p_ids: ids });
 }
