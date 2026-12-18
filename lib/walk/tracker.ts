@@ -25,6 +25,7 @@ import { localDayKey } from '../game/rewards';
 import {
   completeWalk,
   createWalk,
+  deleteWalk,
   getActiveWalk,
   getPrivacyCenters,
   getTile,
@@ -146,7 +147,22 @@ function newWalkId(now: number): string {
   return `walk-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export async function startWalk(): Promise<StartWalkResult> {
+let starting: Promise<StartWalkResult> | null = null;
+
+/**
+ * Starts a walk, or resumes the one already running. Overlapping calls
+ * (a double tap) share one start, so they can't create two walks.
+ */
+export function startWalk(): Promise<StartWalkResult> {
+  if (!starting) {
+    starting = startOrResume().finally(() => {
+      starting = null;
+    });
+  }
+  return starting;
+}
+
+async function startOrResume(): Promise<StartWalkResult> {
   const existing = getActiveWalk();
   if (existing) {
     await ensureTracking();
@@ -164,7 +180,14 @@ export async function startWalk(): Promise<StartWalkResult> {
   const now = Date.now();
   const walkId = newWalkId(now);
   createWalk(walkId, newWalkProgress(now));
-  await ensureTracking();
+  try {
+    await ensureTracking();
+  } catch (err) {
+    // Tracking never started, so this walk never really began: drop it
+    // rather than leave it active to be resumed later with dead time.
+    deleteWalk(walkId);
+    throw err;
+  }
   return { ok: true, walkId };
 }
 
@@ -173,7 +196,11 @@ export async function ensureTracking(): Promise<void> {
   if (await Location.hasStartedLocationUpdatesAsync(WALK_LOCATION_TASK)) return;
   await Location.startLocationUpdatesAsync(WALK_LOCATION_TASK, {
     accuracy: Location.Accuracy.BestForNavigation,
-    distanceInterval: 5,
+    // No movement filter: fixes keep coming while the dog stands still, so
+    // the speed check always measures from a recent fix. With a filter, the
+    // first fix after a long stop would be measured against the time before
+    // the stop and a car pulling away could pass as walking.
+    distanceInterval: 0,
     timeInterval: 3000,
     activityType: Location.LocationActivityType.Fitness,
     pausesUpdatesAutomatically: false,
