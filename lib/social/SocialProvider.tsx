@@ -53,7 +53,7 @@ type Social = {
 
 const SocialContext = createContext<Social | undefined>(undefined);
 
-/** Which local photo is on the server, so it's uploaded once. */
+/** Which local photo is on the server, and where, so it's uploaded once. */
 const UPLOADED_PHOTO_KEY = 'territory.uploadedPhotoUri';
 const SYNC_DELAY_MS = 1500;
 /** Signed photo links last an hour (see cloud.ts); renew well before. */
@@ -217,9 +217,10 @@ async function syncPhoto(card: MyCard, photoUri: string | undefined): Promise<My
     Storage.removeItemSync(UPLOADED_PHOTO_KEY);
     return { ...card, photoPath: null };
   }
-  if (card.photoPath && Storage.getItemSync(UPLOADED_PHOTO_KEY) === photoUri) return card;
+  // Already up only if the card points at exactly the file uploaded for it.
+  if (card.photoPath && Storage.getItemSync(UPLOADED_PHOTO_KEY) === JSON.stringify([photoUri, card.photoPath])) return card;
   const path = await uploadDogPhoto(card.dogId, await photoBytes(photoUri), card.photoPath);
-  Storage.setItemSync(UPLOADED_PHOTO_KEY, photoUri);
+  Storage.setItemSync(UPLOADED_PHOTO_KEY, JSON.stringify([photoUri, path]));
   return { ...card, photoPath: path };
 }
 

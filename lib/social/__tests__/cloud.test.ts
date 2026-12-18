@@ -84,6 +84,12 @@ describe('talking to the server', () => {
     expect(server.state.signInAnonymously).toBe(1);
   });
 
+  it('keeps a new photo if the answer was lost, since the card may point at it', async () => {
+    server.state.rpc.set_my_photo = () => ({ error: { message: 'Network request failed' } });
+    await expect(uploadDogPhoto('dog-1', new ArrayBuffer(4), 'dog-1/old.jpg')).rejects.toBeTruthy();
+    expect(server.state.removed).toEqual([]);
+  });
+
   it("removes a new photo if the card couldn't be pointed at it", async () => {
     server.state.rpc.set_my_photo = () => ({ error: { message: 'boom' } });
     await expect(uploadDogPhoto('dog-1', new ArrayBuffer(4), 'dog-1/old.jpg')).rejects.toBeTruthy();
