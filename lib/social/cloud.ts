@@ -64,7 +64,20 @@ async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> 
  * Makes sure there's a session. Without an account, that's a guest one:
  * nobody has to sign up to have friends. Adding an email later keeps it.
  */
-export async function ensureSignedIn(): Promise<void> {
+let signingIn: Promise<void> | null = null;
+
+export function ensureSignedIn(): Promise<void> {
+  // One sign-in at a time: two guest sign-ins at once would leave the card
+  // and the friends under different guest accounts.
+  if (!signingIn) {
+    signingIn = signIn().finally(() => {
+      signingIn = null;
+    });
+  }
+  return signingIn;
+}
+
+async function signIn(): Promise<void> {
   const auth = client().auth;
   try {
     const { data } = await auth.getSession();
@@ -138,7 +151,13 @@ export async function uploadDogPhoto(
   const path = `${dogId}/photo-${Date.now()}.jpg`;
   const { error } = await storage.upload(path, bytes, { contentType: 'image/jpeg', upsert: true });
   if (error) throw problemOf(error);
-  await rpc('set_my_photo', { p_path: path });
+  try {
+    await rpc('set_my_photo', { p_path: path });
+  } catch (err) {
+    // The card still shows the old photo: don't leave the new one lying about.
+    await storage.remove([path]).catch(() => {});
+    throw err;
+  }
   if (oldPath && oldPath !== path) await storage.remove([oldPath]).catch(() => {});
   return path;
 }

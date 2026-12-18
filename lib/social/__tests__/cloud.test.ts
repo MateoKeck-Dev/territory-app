@@ -79,6 +79,18 @@ beforeEach(() => {
 });
 
 describe('talking to the server', () => {
+  it('two sign-ins at once share one guest account', async () => {
+    await Promise.all([ensureSignedIn(), ensureSignedIn()]);
+    expect(server.state.signInAnonymously).toBe(1);
+  });
+
+  it("removes a new photo if the card couldn't be pointed at it", async () => {
+    server.state.rpc.set_my_photo = () => ({ error: { message: 'boom' } });
+    await expect(uploadDogPhoto('dog-1', new ArrayBuffer(4), 'dog-1/old.jpg')).rejects.toBeTruthy();
+    expect(server.state.removed).toEqual(server.state.uploads);
+    expect(server.state.removed).not.toContain('dog-1/old.jpg');
+  });
+
   it('signs in as a guest once, so nobody has to make an account for friends', async () => {
     await ensureSignedIn();
     await ensureSignedIn();

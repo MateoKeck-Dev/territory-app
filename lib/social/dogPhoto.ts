@@ -1,6 +1,13 @@
-import { File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
+import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
+
+/**
+ * Photos are kept in the app's own folder, which the web preview doesn't
+ * have, so photos are a phone-only feature for now.
+ */
+export const canPickDogPhoto = Platform.OS !== 'web';
 
 /** Photos are shown small: 512 px is plenty and keeps uploads quick. */
 const PHOTO_SIZE = 512;
@@ -33,14 +40,19 @@ export async function pickDogPhoto(): Promise<string | null> {
   return kept.uri;
 }
 
-/** Deletes a photo this app saved. Never throws. */
-export function deleteDogPhoto(uri: string | undefined): void {
-  if (!uri) return;
+/**
+ * Deletes saved dog photos other than the one the profile uses. Run at
+ * start-up, when the profile has just been read from storage: a photo is
+ * only ever deleted once the profile that replaced it was saved.
+ */
+export function sweepDogPhotos(keepUri: string | undefined): void {
+  if (!canPickDogPhoto) return;
   try {
-    const file = new File(uri);
-    if (file.exists) file.delete();
-  } catch {
-    // Already gone.
+    for (const entry of new Directory(Paths.document).list()) {
+      if (entry instanceof File && entry.name.startsWith('dog-photo-') && entry.uri !== keepUri) entry.delete();
+    }
+  } catch (err) {
+    console.warn('[profile] could not tidy old photos:', err);
   }
 }
 

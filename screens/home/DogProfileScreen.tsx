@@ -12,10 +12,12 @@ import { useRareItems, useRecentWalks, useTicker, useWardrobe } from '../../hook
 import { rareItemName } from '../../lib/game/rareItems';
 import { formatDistance, formatMinutes } from '../../lib/format';
 import { rareItemImage } from '../../lib/itemImages';
-import { deleteDogPhoto, pickDogPhoto } from '../../lib/social/dogPhoto';
+import { canPickDogPhoto, pickDogPhoto } from '../../lib/social/dogPhoto';
+import { useAuth } from '../../lib/AuthContext';
+import { supabase } from '../../lib/supabase';
 import { sanitizeName } from '../../lib/social/friendCards';
 import { useTheme } from '../../lib/theme';
-import type { AppStackParamList } from '../../navigation/types';
+import type { AppStackParamList, HomeStackParamList } from '../../navigation/types';
 
 function dayLabel(ms: number): string {
   const d = new Date(ms);
@@ -35,6 +37,11 @@ export function DogProfileScreen() {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog, updateDog } = useDog();
   const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  const homeNavigation = useNavigation<NativeStackNavigationProp<HomeStackParamList>>();
+  const { session } = useAuth();
+  // A guest (or no account yet) can add an email any time, so the dog and
+  // its friends aren't lost with the phone.
+  const canSaveAccount = !!supabase && (!session || !!session.user.is_anonymous);
   // Re-render each minute so "Today" and "Yesterday" stay right past midnight.
   useTicker(60 * 1000);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -45,9 +52,9 @@ export function DogProfileScreen() {
     try {
       const uri = await pickDogPhoto();
       if (!uri) return;
-      const old = dog.photoUri;
+      // The old photo file is tidied away at the next start-up, once the
+      // profile pointing at the new one has surely been saved.
       updateDog({ photoUri: uri });
-      deleteDogPhoto(old);
     } catch (err) {
       console.warn('[profile] photo failed:', err);
       setPhotoError("Couldn't use that photo. Try another one.");
@@ -55,9 +62,7 @@ export function DogProfileScreen() {
   }
 
   function removePhoto() {
-    const old = dog.photoUri;
-    updateDog({ photoUri: undefined });
-    deleteDogPhoto(old);
+    updateDog({ photoUri: undefined }); // the file goes at the next start-up
   }
 
   function saveName() {
@@ -72,10 +77,14 @@ export function DogProfileScreen() {
     <ScreenContainer>
       <View style={styles.header}>
         <DogPortrait photoUri={dog.photoUri} markings={dog.markings} outfits={equipped} size={128} />
-        <View style={styles.photoButtons}>
-          <Button label={dog.photoUri ? 'Change photo' : 'Add a photo'} variant="secondary" onPress={choosePhoto} />
-          {dog.photoUri && <Button label="Remove" variant="ghost" onPress={removePhoto} />}
-        </View>
+        {canPickDogPhoto ? (
+          <View style={styles.photoButtons}>
+            <Button label={dog.photoUri ? 'Change photo' : 'Add a photo'} variant="secondary" onPress={choosePhoto} />
+            {dog.photoUri && <Button label="Remove" variant="ghost" onPress={removePhoto} />}
+          </View>
+        ) : (
+          <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>Add a photo from the app on your phone.</Text>
+        )}
         {photoError && <Text style={{ color: colors.danger, fontSize: fontSizes.sm }}>{photoError}</Text>}
         {renaming === null ? (
           <Text
@@ -115,6 +124,14 @@ export function DogProfileScreen() {
           Friends see {dog.name}'s photo, name, outfit and den. Never your name, and never your walks.
         </Text>
       </View>
+
+      {canSaveAccount && (
+        <Button
+          label={`Keep ${dog.name} safe with an email`}
+          variant="secondary"
+          onPress={() => homeNavigation.navigate('SaveAccount')}
+        />
+      )}
 
       <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>Rare finds</Text>
       {rareItems.length === 0 ? (
