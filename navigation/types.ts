@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type OnboardingStackParamList = {
   CreateDog: undefined;
   MeetHouse: undefined;
@@ -24,10 +26,12 @@ export type QuestsStackParamList = {
   QuestsMain: { tab?: 'quests' | 'achievements' } | undefined;
 };
 
-export type SocialStackParamList = {
-  SocialMain: undefined;
-  FriendHouse: { friendId: string };
-  AddFriends: undefined;
+export type FriendsStackParamList = {
+  FriendsMain: undefined;
+  /** Visiting a friend's den. The name shows while it loads. */
+  FriendDen: { dogId: string; dogName?: string };
+  /** Opened from a friend link: territoryapp://friend/<code>. */
+  AddFriend: { code: string };
 };
 
 export type MainTabParamList = {
@@ -35,7 +39,7 @@ export type MainTabParamList = {
   Play: undefined;
   Walk: undefined;
   Quests: undefined;
-  Social: undefined;
+  Friends: NavigatorScreenParams<FriendsStackParamList> | undefined;
 };
 
 export type WalkStackParamList = {
@@ -45,6 +49,6 @@ export type WalkStackParamList = {
 };
 
 export type AppStackParamList = {
-  MainTabs: undefined;
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   WalkFlow: undefined;
 };

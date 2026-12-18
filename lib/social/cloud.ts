@@ -1,0 +1,161 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { supabase } from '../supabase';
+import { friendCardFromRow, sanitizeDen, type DogLook, type FriendCard } from './friendCards';
+import type { Placement } from '../den/grid';
+
+/**
+ * Talks to Territory's server for everything friends need: your dog's card
+ * (name, look, den, photo), your friend code, and your friends. The server
+ * never gets an owner name, an email for friends to see, or any walking
+ * numbers: see territory-api migration 005.
+ */
+
+export type CloudProblem =
+  | 'not-configured' // this build has no server set up
+  | 'offline' // couldn't reach the server
+  | 'not-found' // no dog has that code
+  | 'own-code'
+  | 'too-many-tries'
+  | 'failed';
+
+export class CloudError extends Error {
+  constructor(
+    readonly problem: CloudProblem,
+    message?: string,
+  ) {
+    super(message ?? problem);
+    this.name = 'CloudError';
+  }
+}
+
+export const cloudConfigured = supabase !== null;
+
+const PHOTO_BUCKET = 'dog-photos';
+const PHOTO_URL_SECONDS = 60 * 60;
+
+function client(): SupabaseClient {
+  if (!supabase) throw new CloudError('not-configured');
+  return supabase;
+}
+
+function problemOf(error: { message?: string } | null | undefined): CloudError {
+  const message = error?.message ?? '';
+  for (const problem of ['own-code', 'too-many-tries'] as const) {
+    if (message.includes(problem)) return new CloudError(problem, message);
+  }
+  if (/network|fetch|timed? ?out|offline/i.test(message)) return new CloudError('offline', message);
+  return new CloudError('failed', message);
+}
+
+async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
+  let result;
+  try {
+    result = await client().rpc(name, args);
+  } catch (err) {
+    if (err instanceof CloudError) throw err;
+    throw new CloudError('offline', err instanceof Error ? err.message : String(err));
+  }
+  if (result.error) throw problemOf(result.error);
+  return result.data as T;
+}
+
+/**
+ * Makes sure there's a session. Without an account, that's a guest one:
+ * nobody has to sign up to have friends. Adding an email later keeps it.
+ */
+export async function ensureSignedIn(): Promise<void> {
+  const auth = client().auth;
+  try {
+    const { data } = await auth.getSession();
+    if (data.session) return;
+    const { error } = await auth.signInAnonymously();
+    if (error) throw problemOf(error);
+  } catch (err) {
+    if (err instanceof CloudError) throw err;
+    throw new CloudError('offline', err instanceof Error ? err.message : String(err));
+  }
+}
+
+export type MyCard = { dogId: string; friendCode: string; photoPath: string | null };
+
+type DogCardRow = { id: string; friend_code: string; photo_path: string | null };
+
+/** Saves the dog's card (creating it, with a friend code, the first time). */
+export async function syncMyDog(
+  name: string,
+  look: DogLook,
+  den: { itemId: string; surface: string; x: number; y: number }[],
+): Promise<MyCard> {
+  const row = await rpc<DogCardRow>('upsert_my_dog', { p_name: name, p_look: look, p_den: den });
+  return { dogId: row.id, friendCode: row.friend_code, photoPath: row.photo_path };
+}
+
+export async function fetchFriends(): Promise<FriendCard[]> {
+  const rows = await rpc<unknown[]>('list_friends');
+  return (rows ?? []).map(friendCardFromRow).filter((f): f is FriendCard => f !== null);
+}
+
+/** Becomes friends with the dog whose code this is. */
+export async function addFriendByCode(code: string): Promise<FriendCard> {
+  const row = await rpc<unknown>('add_friend', { p_code: code });
+  const card = friendCardFromRow(row);
+  if (!card) throw new CloudError('not-found');
+  return card;
+}
+
+export async function removeFriend(dogId: string): Promise<void> {
+  await rpc('remove_friend', { p_dog: dogId });
+}
+
+export type FriendDen = { card: FriendCard; den: Placement[] };
+
+/** A friend's den, to visit. Null if you aren't friends (any more). */
+export async function fetchFriendDen(dogId: string): Promise<FriendDen | null> {
+  const rows = await rpc<Record<string, unknown>[]>('friend_den', { p_dog: dogId });
+  const row = rows?.[0];
+  const card = friendCardFromRow(row);
+  if (!row || !card) return null;
+  return { card, den: sanitizeDen(row.den) };
+}
+
+/** A new code. The old one (and links with it) stop working. */
+export async function resetFriendCode(): Promise<string> {
+  return rpc<string>('reset_friend_code');
+}
+
+/**
+ * Uploads the dog's photo (already shrunk and re-encoded on the phone, so it
+ * carries no location data) and makes it the card's photo. Removes the old
+ * one. Returns the new path.
+ */
+export async function uploadDogPhoto(
+  dogId: string,
+  bytes: ArrayBuffer,
+  oldPath: string | null,
+): Promise<string> {
+  const storage = client().storage.from(PHOTO_BUCKET);
+  const path = `${dogId}/photo-${Date.now()}.jpg`;
+  const { error } = await storage.upload(path, bytes, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw problemOf(error);
+  await rpc('set_my_photo', { p_path: path });
+  if (oldPath && oldPath !== path) await storage.remove([oldPath]).catch(() => {});
+  return path;
+}
+
+export async function removeDogPhoto(oldPath: string | null): Promise<void> {
+  await rpc('set_my_photo', { p_path: null });
+  if (oldPath) await client().storage.from(PHOTO_BUCKET).remove([oldPath]).catch(() => {});
+}
+
+/** Short-lived links to dogs' photos (yours and your friends' only). */
+export async function photoUrls(paths: string[]): Promise<Record<string, string>> {
+  if (paths.length === 0) return {};
+  const { data, error } = await client().storage.from(PHOTO_BUCKET).createSignedUrls(paths, PHOTO_URL_SECONDS);
+  if (error || !data) return {};
+  const urls: Record<string, string> = {};
+  for (const entry of data) {
+    if (entry.path && entry.signedUrl) urls[entry.path] = entry.signedUrl;
+  }
+  return urls;
+}

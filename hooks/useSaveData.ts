@@ -5,6 +5,7 @@ import { MARK_LIFETIME_MS } from '../lib/game/config';
 import {
   getActiveWalk,
   getDen,
+  getFriends,
   getQuestBoard,
   getRewardsForWalk,
   getWardrobe,
@@ -25,6 +26,7 @@ import {
   type Wallet,
 } from '../lib/storage/saveData';
 import type { TileState } from '../lib/game/marks';
+import type { FriendCard } from '../lib/social/friendCards';
 
 /**
  * Re-reads `read` whenever save data changes, and whenever the app comes
@@ -48,6 +50,11 @@ function useSaveDataQuery<T>(read: () => T): T {
   }, [refresh]);
 
   return value;
+}
+
+/** Friends saved on this phone (refreshed from the server when online). */
+export function useFriends(): FriendCard[] {
+  return useSaveDataQuery(getFriends);
 }
 
 export function useWallet(): Wallet {

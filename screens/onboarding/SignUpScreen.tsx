@@ -43,8 +43,22 @@ export function SignUpScreen({
 
     setBusy(true);
     try {
-      // Reusing the existing Supabase auth call — nothing new here, just a
-      // different point in the flow (after the dog, not before it).
+      if (!supabase) {
+        setError("Accounts aren't set up in this build. You can skip this for now.");
+        return;
+      }
+      // A guest account (made so friends work) keeps its dog: add the email
+      // to it instead of making a second account.
+      if (session?.user.is_anonymous) {
+        const { error: updateError } = await supabase.auth.updateUser({ email: trimmedEmail, password });
+        if (updateError) {
+          setError(prettyAuthError(updateError.message));
+          return;
+        }
+        setNotice('Check your email to confirm it. You can keep going for now.');
+        setAccountCreated(true);
+        return;
+      }
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: trimmedEmail,
         password,
@@ -64,7 +78,7 @@ export function SignUpScreen({
     }
   }
 
-  const alreadySignedIn = !!session && !accountCreated;
+  const alreadySignedIn = !!session && !session.user.is_anonymous && !accountCreated;
 
   return (
     <ScreenContainer style={{ gap: spacing.lg }}>
@@ -135,9 +149,9 @@ export function SignUpScreen({
       )}
 
       <Button
-        label="Continue"
+        label={accountCreated || alreadySignedIn ? 'Continue' : 'Skip for now'}
         size="lg"
-        disabled={!accountCreated && !alreadySignedIn}
+        variant={accountCreated || alreadySignedIn ? undefined : 'secondary'}
         onPress={() => navigation.navigate('LocationPermission')}
       />
     </ScreenContainer>

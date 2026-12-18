@@ -1,14 +1,17 @@
-import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Card } from '../../components/Card';
-import { DogAvatar } from '../../components/DogAvatar';
+import { Button } from '../../components/Button';
+import { DogPortrait } from '../../components/DogPortrait';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useDog } from '../../hooks/useDog';
 import { useRareItems, useRecentWalks, useWardrobe } from '../../hooks/useSaveData';
 import { rareItemName } from '../../lib/game/rareItems';
 import { formatDistance, formatMinutes } from '../../lib/format';
 import { rareItemImage } from '../../lib/itemImages';
+import { deleteDogPhoto, pickDogPhoto } from '../../lib/social/dogPhoto';
+import { sanitizeName } from '../../lib/social/friendCards';
 import { useTheme } from '../../lib/theme';
 
 function dayLabel(ms: number): string {
@@ -21,12 +24,40 @@ function dayLabel(ms: number): string {
 }
 
 /**
- * The dog's profile: the dog, their rare finds, and (below a clear line)
- * the owner's own walk history, which nobody else ever sees.
+ * The dog's profile: the dog's photo and name (there is no owner name
+ * anywhere in Territory), their rare finds, and (below a clear line) the
+ * owner's own walk history, which nobody else ever sees.
  */
 export function DogProfileScreen() {
-  const { colors, fontSizes, fontWeights } = useTheme();
-  const { dog } = useDog();
+  const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
+  const { dog, updateDog } = useDog();
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  async function choosePhoto() {
+    setPhotoError(null);
+    try {
+      const uri = await pickDogPhoto();
+      if (!uri) return;
+      const old = dog.photoUri;
+      updateDog({ photoUri: uri });
+      deleteDogPhoto(old);
+    } catch (err) {
+      console.warn('[profile] photo failed:', err);
+      setPhotoError("Couldn't use that photo. Try another one.");
+    }
+  }
+
+  function removePhoto() {
+    const old = dog.photoUri;
+    updateDog({ photoUri: undefined });
+    deleteDogPhoto(old);
+  }
+
+  function saveName() {
+    if (renaming !== null && renaming.trim()) updateDog({ name: sanitizeName(renaming) });
+    setRenaming(null);
+  }
   const rareItems = useRareItems();
   const { equipped } = useWardrobe();
   const walks = useRecentWalks();
@@ -34,9 +65,49 @@ export function DogProfileScreen() {
   return (
     <ScreenContainer>
       <View style={styles.header}>
-        <DogAvatar markings={dog.markings} size={96} outfits={equipped} />
-        <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>{dog.name}</Text>
+        <DogPortrait photoUri={dog.photoUri} markings={dog.markings} outfits={equipped} size={128} />
+        <View style={styles.photoButtons}>
+          <Button label={dog.photoUri ? 'Change photo' : 'Add a photo'} variant="secondary" onPress={choosePhoto} />
+          {dog.photoUri && <Button label="Remove" variant="ghost" onPress={removePhoto} />}
+        </View>
+        {photoError && <Text style={{ color: colors.danger, fontSize: fontSizes.sm }}>{photoError}</Text>}
+        {renaming === null ? (
+          <Text
+            accessibilityRole="button"
+            accessibilityHint="Tap to change your dog's name"
+            onPress={() => setRenaming(dog.name)}
+            style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}
+          >
+            {dog.name} ✏️
+          </Text>
+        ) : (
+          <View style={styles.photoButtons}>
+            <TextInput
+              value={renaming}
+              onChangeText={setRenaming}
+              onSubmitEditing={saveName}
+              autoFocus
+              maxLength={24}
+              accessibilityLabel="Your dog's name"
+              style={{
+                minWidth: 160,
+                backgroundColor: colors.surfaceAlt,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radii.md,
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.sm,
+                color: colors.text,
+                fontSize: fontSizes.md,
+              }}
+            />
+            <Button label="Save" onPress={saveName} />
+          </View>
+        )}
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>{dog.breed}</Text>
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, textAlign: 'center' }}>
+          Friends see {dog.name}'s photo, name, outfit and den. Never your name, and never your walks.
+        </Text>
       </View>
 
       <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>Rare finds</Text>
@@ -84,7 +155,8 @@ export function DogProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { alignItems: 'center', gap: 4 },
+  header: { alignItems: 'center', gap: 6 },
+  photoButtons: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   rareGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   rareItem: { width: 72, alignItems: 'center', gap: 2 },
   rareImage: { width: 56, height: 56 },

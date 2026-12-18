@@ -8,7 +8,7 @@ import { CenterWalkButton } from './CenterWalkButton';
 import { HomeStackNavigator } from './HomeStackNavigator';
 import { PlayStackNavigator } from './PlayStackNavigator';
 import { QuestsStackNavigator } from './QuestsStackNavigator';
-import { SocialStackNavigator } from './SocialStackNavigator';
+import { FriendsStackNavigator } from './FriendsStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
 import { useTheme } from '../lib/theme';
@@ -21,7 +21,7 @@ const TAB_ICONS: Record<keyof MainTabParamList, string> = {
   Play: '🎮',
   Walk: '🐾',
   Quests: '📜',
-  Social: '👥',
+  Friends: '🐶',
 };
 
 function TabIcon({ name, focused }: { name: keyof MainTabParamList; focused: boolean }) {
@@ -74,7 +74,7 @@ export function MainTabs() {
         }}
       />
       <Tab.Screen name="Quests" component={QuestsStackNavigator} options={{ tabBarLabel: 'Quests' }} />
-      <Tab.Screen name="Social" component={SocialStackNavigator} options={{ tabBarLabel: 'Social' }} />
+      <Tab.Screen name="Friends" component={FriendsStackNavigator} options={{ tabBarLabel: 'Friends' }} />
     </Tab.Navigator>
   );
 }
