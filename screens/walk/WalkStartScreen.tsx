@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Linking, Text } from 'react-native';
+import { Alert, Linking, Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
@@ -41,6 +41,17 @@ export function WalkStartScreen({
       }
       if (justOnboarded) acknowledgeFirstWalkNudge();
       navigation.replace('WalkActive');
+      if (result.buzzOff) {
+        // Not a reason to block the walk: it still counts, it just can't buzz.
+        Alert.alert(
+          'Buzzes are off',
+          `Your walk is being tracked. To feel a buzz when ${dog.name} passes a mark with your phone in your pocket, allow notifications for Territory in Settings.`,
+          [
+            { text: 'OK', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ],
+        );
+      }
     } catch (err) {
       console.warn('[walk] could not start:', err);
       setProblem('Something went wrong starting the walk. Please try again.');
@@ -66,7 +77,7 @@ export function WalkStartScreen({
         </>
       )}
       <Button label="Start walk" size="lg" loading={starting} disabled={starting} onPress={handleStart} />
-      <Button label="Not now" variant="ghost" onPress={() => rootNavigation.goBack()} />
+      <Button label="Not now" variant="ghost" disabled={starting} onPress={() => rootNavigation.goBack()} />
     </ScreenContainer>
   );
 }

@@ -100,7 +100,9 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
         ))}
         {summary.rewards.lines.length === 0 && (
           <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
-            That was a quick one! Walks of 5 minutes or more earn bones.
+            {summary.tooFastMs > 0
+              ? 'Most of this one was too fast to count. Walks with 5 minutes or 300 m at walking pace earn bones.'
+              : 'That was a quick one! Walks of 5 minutes or 300 m earn bones.'}
           </Text>
         )}
       </Card>
