@@ -4,7 +4,7 @@ import { useColorScheme } from 'react-native';
  * Single place to rename the app. TBD — everything else reads this instead
  * of a hardcoded string.
  */
-export const APP_NAME = 'Pawlace';
+export const APP_NAME = 'Territory';
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'seasonal';
 
