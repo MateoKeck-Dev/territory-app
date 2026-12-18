@@ -15,7 +15,7 @@ Everything below is covered by automated tests, the typecheck, and a successful 
 - **Scent marks.** One is placed in every tile you walk through, and it fades out over 7 days.
 - **Bones for passing your own marks again**, once per tile per walk. A mark only pays again once it is at least an hour old, so lots of tiny walks can't farm it.
 - **New-tile bonus.** A tile you have never visited, or not for 30 days, pays more and counts toward a rare item. One rare item per 8 new tiles, at most 2 per walk.
-- **Every walk earns.** Any walk of 5 minutes or 300 m earns 10 bones. The first walk of the day adds 15 more, whatever its length.
+- **Every walk earns.** Any walk of 5 minutes or 300 m earns 10 bones. The first of these each day adds 15 more.
 - **Privacy zones.** No marks are placed within 200 m of where a walk starts or ends, or of any walk start or end from the last 90 days.
 - **Speed limit.** Stretches faster than 15 km/h count for nothing: no distance, no tiles, no bones. The live screen says so quietly. Inaccurate GPS fixes and the jitter of standing still are ignored.
 - **The buzz.** You feel a tap when you pass a mark or a new tile. With the app open it uses haptics. With the screen off it sends a vibrating notification; each one replaces the last, and there is at most one every 20 s.
@@ -76,7 +76,7 @@ Territory needs a **development build**: background location and Mapbox don't wo
      ```
    - **Without a cable**, EAS Build can make an installable dev build in the cloud. This needs an Expo account and, for iPhone, a paid Apple Developer account.
      ```bash
-     npx eas build --profile development --platform ios
+     npx eas-cli build --profile development --platform ios
      ```
 4. **After the first install**, JavaScript changes only need the dev server. Open the Territory app on the phone and it connects.
    ```bash

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/Button';
@@ -24,12 +24,32 @@ export function WalkActiveScreen({
   const { dog } = useDog();
   const walk = useActiveWalk();
   const [ending, setEnding] = useState(false);
+  const [trackingLost, setTrackingLost] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   useTicker(1000);
 
-  // If the app was closed mid-walk, make sure the OS is still sending locations.
+  // If the app was closed mid-walk, make sure the OS is still sending
+  // locations. If that fails, say so rather than tell the walker to pocket
+  // a phone that isn't tracking.
+  async function resumeTracking() {
+    try {
+      await ensureTracking();
+      setTrackingLost(false);
+    } catch (err) {
+      console.warn('[walk] could not resume tracking:', err);
+      setTrackingLost(true);
+    }
+  }
+
   useEffect(() => {
-    if (walk) ensureTracking().catch((err) => console.warn('[walk] could not resume tracking:', err));
+    if (walk) resumeTracking();
   }, [walk?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function retryTracking() {
+    setRetrying(true);
+    await resumeTracking();
+    setRetrying(false);
+  }
 
   async function finish() {
     setEnding(true);
@@ -40,7 +60,9 @@ export function WalkActiveScreen({
     } catch (err) {
       console.warn('[walk] could not end:', err);
       setEnding(false);
-      Alert.alert('Could not end the walk', 'Please try again.');
+      // endWalk restarts tracking when saving fails; check it actually did.
+      await resumeTracking();
+      Alert.alert('Could not end the walk', 'Your walk is still going. Please try again.');
     }
   }
 
@@ -69,9 +91,20 @@ export function WalkActiveScreen({
 
   return (
     <ScreenContainer style={{ alignItems: 'center', justifyContent: 'center', gap: 28 }}>
-      <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm, textAlign: 'center' }}>
-        Walking with {dog.name}. Pop your phone in your pocket.
-      </Text>
+      {trackingLost ? (
+        <>
+          <Text style={{ color: colors.danger, fontSize: fontSizes.sm, textAlign: 'center' }}>
+            Tracking stopped, so this part of the walk isn't counting. Check that Location is set to
+            "Always" for Territory, then try again.
+          </Text>
+          <Button label="Try again" variant="secondary" loading={retrying} disabled={retrying} onPress={retryTracking} />
+          <Button label="Open Settings" variant="ghost" onPress={() => Linking.openSettings()} />
+        </>
+      ) : (
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm, textAlign: 'center' }}>
+          Walking with {dog.name}. Pop your phone in your pocket.
+        </Text>
+      )}
 
       <Text style={{ color: colors.text, fontSize: 56, fontWeight: fontWeights.bold }}>{formatDuration(elapsed)}</Text>
 

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Storage from 'expo-sqlite/kv-store';
 
 import { mockDog, type DogProfile } from '../mocks/dog';
@@ -68,10 +68,19 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
   const [walkHistory, setWalkHistory] = useState<WalkRecord[]>(mockWalkHistory);
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(() => loadSaved(ONBOARDED_KEY, false));
 
+  // Save only real changes, never the values loaded at start: if a read
+  // failed and fell back to defaults, writing them back would overwrite
+  // the saved dog once storage works again.
+  const loadedDog = useRef<DogProfile | null>(dog);
+  const loadedOnboarded = useRef<boolean | null>(hasOnboarded);
   useEffect(() => {
+    if (dog === loadedDog.current) return;
+    loadedDog.current = null; // changed once: save every value from now on
     Storage.setItemAsync(DOG_KEY, JSON.stringify(dog)).catch(() => {});
   }, [dog]);
   useEffect(() => {
+    if (hasOnboarded === loadedOnboarded.current) return;
+    loadedOnboarded.current = null;
     Storage.setItemAsync(ONBOARDED_KEY, JSON.stringify(hasOnboarded)).catch(() => {});
   }, [hasOnboarded]);
   const [justOnboarded, setJustOnboarded] = useState(false);

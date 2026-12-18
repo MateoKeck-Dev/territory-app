@@ -12,7 +12,7 @@ import { SocialStackNavigator } from './SocialStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
 import { useTheme } from '../lib/theme';
-import { hasActiveWalk } from '../lib/walk/tracker';
+import { hasActiveWalk, stopStrayTracking } from '../lib/walk/tracker';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -35,6 +35,7 @@ export function MainTabs() {
   // Reopened mid-walk (the walk keeps tracking with the app closed): go back to it.
   useEffect(() => {
     if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+    else stopStrayTracking().catch(() => {});
   }, [rootNavigation]);
 
   return (
