@@ -15,6 +15,8 @@ export function PriceTag({ price, muted }: { price: Price; muted?: boolean }) {
   return (
     <View
       style={styles.row}
+      // One element, so screen readers say "60 bones", not just "60".
+      accessible
       accessibilityLabel={bones ? `${n} bones` : `${n} rare find${n === 1 ? '' : 's'}`}
     >
       <Image source={bones ? BONE : RARE} style={styles.icon} />
