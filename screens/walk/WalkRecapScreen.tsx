@@ -8,7 +8,7 @@ import { ProgressBar } from '../../components/ProgressBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { TerritoryMap } from '../../components/map/TerritoryMap';
 import { useDog } from '../../hooks/useDog';
-import { useActiveMarks, useWalk, useWallet } from '../../hooks/useSaveData';
+import { useWalk, useWallet } from '../../hooks/useSaveData';
 import { NEW_TILES_PER_RARE_ITEM } from '../../lib/game/config';
 import { rareItemName } from '../../lib/game/rareItems';
 import type { RewardLine } from '../../lib/game/rewards';
@@ -37,12 +37,13 @@ function rewardLabel(line: RewardLine): string {
  * and what the walk earned. Never compares the walk to anything, and has
  * something good to say about a short walk too.
  */
+const NO_MARKS: never[] = [];
+
 export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScreenProps<WalkStackParamList, 'WalkRecap'>) {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog } = useDog();
   const { walk, route } = useWalk(navRoute.params.walkId);
   const wallet = useWallet();
-  const marks = useActiveMarks();
   const summary = walk?.summary ?? null;
 
   const headline = useMemo(() => {
@@ -70,7 +71,9 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
       </Text>
 
       <View style={[styles.map, { borderRadius: radii.xl, borderColor: colors.border }]}>
-        <TerritoryMap marks={marks} route={route} visits={summary.visits} now={summary.endedAt} />
+        {/* The recap shows this walk only (its route and the tiles it visited),
+            never today's marks, so an old recap looks the same as when it was new. */}
+        <TerritoryMap marks={NO_MARKS} route={route} visits={summary.visits} now={summary.endedAt} />
       </View>
 
       <View style={styles.statsRow}>
