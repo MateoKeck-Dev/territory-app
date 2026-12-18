@@ -138,3 +138,122 @@ describe('den, store and outfits on the phone', () => {
     expect(save.previewPurchase('blue-bandana')).toMatchObject({ ok: false, reason: 'already-owned' });
   });
 });
+
+describe('quests and achievements on the phone', () => {
+  let save: Save;
+  beforeEach(async () => {
+    vi.resetModules();
+    save = await import('../saveData');
+  });
+
+  function doneWalk(id: string, endedAt: number, over: Record<string, unknown> = {}) {
+    const progress = { startedAt: endedAt - 1_200_000 } as never;
+    save.createWalk(id, progress);
+    save.completeWalk({
+      walkId: id,
+      progress,
+      summary: {
+        startedAt: endedAt - 1_200_000,
+        endedAt,
+        qualifies: true,
+        countedDistanceM: 1200,
+        marksPassed: 0,
+        newTiles: 3,
+        visits: [],
+        tileUpdates: [],
+        rewards: { bones: 10, rareProgressAfter: 0 },
+        ...over,
+      } as never,
+      end: null,
+      rareItemIds: [],
+      walkDay: '2026-12-18',
+    });
+  }
+
+  it('pays each finished quest and achievement exactly once', () => {
+    const now = new Date(2026, 11, 18, 10).getTime();
+    doneWalk('w1', now);
+    const paid = save.settleQuests(now, 'w1');
+    expect(paid.map((p) => p.key)).toEqual(expect.arrayContaining(['walk-today:2026-12-18', 'achievement:walks-1']));
+    const bones = save.getWallet().bones;
+    expect(bones).toBe(10 + paid.reduce((n, p) => n + p.bones, 0));
+
+    expect(save.settleQuests(now + 1000, null)).toEqual([]);
+    expect(save.getWallet().bones).toBe(bones);
+    expect(save.getRewardsForWalk('w1').length).toBe(paid.length);
+
+    const board = save.getQuestBoard(now);
+    expect(board.quests.find((q) => q.quest.id === 'walk-today')).toMatchObject({ done: true, paid: true });
+    expect(board.achievements.find((a) => a.achievement.id === 'walks-1')?.earnedAt).toBe(now);
+  });
+
+  it("tomorrow's walk quest is new again", () => {
+    const today = new Date(2026, 11, 18, 10).getTime();
+    doneWalk('w1', today);
+    save.settleQuests(today, 'w1');
+    const tomorrow = today + 86_400_000;
+    expect(save.getQuestBoard(tomorrow).quests.find((q) => q.quest.id === 'walk-today')).toMatchObject({ done: false, paid: false });
+    doneWalk('w2', tomorrow);
+    expect(save.settleQuests(tomorrow, 'w2').map((p) => p.key)).toContain('walk-today:2026-12-19');
+  });
+
+  it('picks the star tile again if a walk later ends next to it', async () => {
+    const { tileAt, tileCenter } = await import('../../game/tiles');
+    const { distanceMeters } = await import('../../game/geo');
+    const now = new Date(2026, 11, 16, 10).getTime();
+    const home = { lat: 51.51, lng: -0.12 };
+    const progress = { startedAt: now - 1_200_000 } as never;
+    save.createWalk('w1', progress);
+    save.completeWalk({
+      walkId: 'w1',
+      progress,
+      summary: { endedAt: now, qualifies: true, countedDistanceM: 0, marksPassed: 0, newTiles: 0, visits: [], tileUpdates: [{ tile: tileAt(home), lastVisitedAt: now, markedAt: now }], rewards: { bones: 0, rareProgressAfter: 0 } } as never,
+      end: null,
+      rareItemIds: [],
+      walkDay: '2026-12-16',
+    });
+    const first = save.getQuestBoard(now).targetTile!;
+    expect(first).toBeTruthy();
+    expect(save.getQuestBoard(now + 1000).targetTile).toBe(first);
+
+    const later = now + 3_600_000;
+    const p2 = { startedAt: later - 1_200_000 } as never;
+    save.createWalk('w2', p2);
+    save.completeWalk({
+      walkId: 'w2',
+      progress: p2,
+      summary: { endedAt: later, qualifies: true, countedDistanceM: 0, marksPassed: 0, newTiles: 0, visits: [], tileUpdates: [], rewards: { bones: 0, rareProgressAfter: 0 } } as never,
+      end: tileCenter(first),
+      rareItemIds: [],
+      walkDay: '2026-12-16',
+    });
+    const next = save.getQuestBoard(later).targetTile;
+    expect(next).not.toBe(first);
+    if (next) expect(distanceMeters(tileCenter(next), tileCenter(first))).toBeGreaterThan(200);
+  });
+
+  it('an earned badge stays earned after a den item is put away', async () => {
+    const { freeSpots } = await import('../../den/grid');
+    const now = new Date(2026, 11, 18, 10).getTime();
+    earn(save, 1000, []);
+    while (save.getDen().placements.length < 10) {
+      expect(save.buyItem('potted-plant').ok).toBe(true);
+      const [item] = save.getDen().unplaced;
+      const [spot] = freeSpots(save.getDen().placements, item.itemId);
+      expect(save.placeItem(item.instanceKey, spot.x, spot.y)).toBe(true);
+    }
+    expect(save.settleQuests(now, null).map((p) => p.key)).toContain('achievement:decorator');
+    save.removeFromDen(save.getDen().placements[0].instanceKey);
+    const badge = save.getQuestBoard(now).achievements.find((a) => a.achievement.id === 'decorator')!;
+    expect(badge).toMatchObject({ done: true, progress: 10, earnedAt: now });
+  });
+
+  it('a rare-item achievement adds a rare find', () => {
+    const now = new Date(2026, 11, 18, 10).getTime();
+    for (let i = 0; i < 50; i++) doneWalk(`w${i}`, now - i * 3_600_000);
+    const paid = save.settleQuests(now, null);
+    const fifty = paid.find((p) => p.key === 'achievement:walks-50')!;
+    expect(fifty.rareItemIds).toHaveLength(1);
+    expect(save.getRareItems().map((r) => r.itemId)).toContain(fifty.rareItemIds[0]);
+  });
+});

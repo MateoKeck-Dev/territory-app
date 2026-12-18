@@ -7,16 +7,32 @@
  */
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
-import { PRIVACY_ZONE_MEMORY_MS } from '../game/config';
-import type { LatLng } from '../game/geo';
+import { PRIVACY_RADIUS_M, PRIVACY_ZONE_MEMORY_MS } from '../game/config';
+import { isNearAny, type LatLng } from '../game/geo';
 import type { TileState } from '../game/marks';
-import type { TileId } from '../game/tiles';
+import { tileCenter, type TileId } from '../game/tiles';
 import type { WalkProgress, WalkSummary } from '../game/walkEngine';
 import { STARTER_DEN, catalogueItem, denItem, outfitItem, type OutfitSlot, type Surface } from '../den/catalogue';
 import { canPlace, type Placement } from '../den/grid';
 import { planPurchase, type PurchasePlan, type RareInstance } from '../den/shop';
+import { pickRareItems } from '../game/rareItems';
+import { localDayKey } from '../game/rewards';
+import {
+  RECENTLY_VISITED_MS,
+  achievementStates,
+  periodKey,
+  pickTargetTile,
+  questStates,
+  rewardSeed,
+  startOfPeriod,
+  type AchievementState,
+  type Lifetime,
+  type QuestState,
+  type Reward,
+  type WalkFact,
+} from '../quests/quests';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 let db: SQLiteDatabase | null = null;
 
@@ -120,6 +136,34 @@ function database(): SQLiteDatabase {
         );
       }
       opened.execSync('PRAGMA user_version = 2;');
+    });
+  }
+  if (version < 3) {
+    // Phase 3: quests, achievements and friends.
+    opened.withTransactionSync(() => {
+      opened.execSync(`
+        CREATE TABLE IF NOT EXISTS quest_rewards (
+          key TEXT PRIMARY KEY NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('quest', 'achievement')),
+          title TEXT NOT NULL,
+          bones INTEGER NOT NULL DEFAULT 0,
+          rare_item_ids_json TEXT NOT NULL DEFAULT '[]',
+          walk_id TEXT,
+          at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS quest_targets (
+          week_key TEXT PRIMARY KEY NOT NULL,
+          tile TEXT
+        );
+        CREATE TABLE IF NOT EXISTS friends (
+          dog_id TEXT PRIMARY KEY NOT NULL,
+          dog_name TEXT NOT NULL,
+          look_json TEXT NOT NULL DEFAULT '{}',
+          photo_path TEXT,
+          updated_at INTEGER NOT NULL
+        );
+        PRAGMA user_version = 3;
+      `);
     });
   }
   db = opened;
@@ -666,4 +710,167 @@ function samePrice(a: PurchasePlan, b: PurchasePlan): boolean {
   if (!a.ok || !b.ok) return false;
   const ids = (p: typeof a) => p.tradeIns.map((t) => t.id).sort((x, y) => x - y).join(',');
   return a.bones === b.bones && ids(a) === ids(b);
+}
+
+// --- quests and achievements --------------------------------------------
+
+function doneWalkSummaries(d: SQLiteDatabase, since: number): { id: string; summary: WalkSummary }[] {
+  return d
+    .getAllSync<{ id: string; summary_json: string | null }>(
+      "SELECT id, summary_json FROM walks WHERE status = 'done' AND ended_at >= ? ORDER BY ended_at",
+      since,
+    )
+    .flatMap((r) => (r.summary_json ? [{ id: r.id, summary: JSON.parse(r.summary_json) as WalkSummary }] : []));
+}
+
+function toFact(s: WalkSummary): WalkFact {
+  return {
+    endedAt: s.endedAt,
+    qualifies: s.qualifies,
+    distanceM: s.countedDistanceM,
+    marksPassed: s.marksPassed,
+    newTiles: s.newTiles,
+    sniffs: s.sniffs ?? 0,
+    tiles: s.visits.map((v) => v.tile),
+  };
+}
+
+function lifetime(d: SQLiteDatabase): Lifetime {
+  const walks = doneWalkSummaries(d, 0).map((w) => w.summary);
+  const counted = walks.filter((w) => w.qualifies);
+  const tiles = d.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM tiles');
+  const placed = d.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM den_placements');
+  return {
+    walks: counted.length,
+    distanceM: counted.reduce((n, w) => n + w.countedDistanceM, 0),
+    walkDays: new Set(counted.map((w) => localDayKey(w.endedAt))).size,
+    tilesVisited: tiles?.n ?? 0,
+    detourWalks: counted.filter((w) => w.newTiles > 0).length,
+    sniffs: walks.reduce((n, w) => n + (w.sniffs ?? 0), 0),
+    denItemsPlaced: placed?.n ?? 0,
+  };
+}
+
+/**
+ * This week's star tile: picked once, then kept for the week. If a walk
+ * has since started or ended near it, it is picked again (unless it was
+ * already found), so the star never sits by someone's door and the
+ * quest stays one a walk can finish.
+ */
+function targetTile(d: SQLiteDatabase, now: number, facts: WalkFact[]): string | null {
+  const week = periodKey('week', now);
+  const privacy = getPrivacyCenters(now);
+  const saved = d.getFirstSync<{ tile: string | null }>('SELECT tile FROM quest_targets WHERE week_key = ?', week);
+  if (saved?.tile) {
+    const weekStart = startOfPeriod('week', now);
+    const found = facts.some((f) => f.endedAt >= weekStart && f.tiles.includes(saved.tile!));
+    if (found || !isNearAny(tileCenter(saved.tile), privacy, PRIVACY_RADIUS_M)) return saved.tile;
+    d.runSync('DELETE FROM quest_targets WHERE week_key = ?', week);
+  }
+  const recent = d
+    .getAllSync<{ tile: string }>('SELECT tile FROM tiles WHERE last_visited_at >= ?', now - RECENTLY_VISITED_MS)
+    .map((r) => r.tile);
+  if (recent.length === 0) return null; // no walks yet: try again later
+  const recentSet = new Set(recent);
+  const tile = pickTargetTile(week, recent, (t) => recentSet.has(t), privacy);
+  // No tile fits yet: use the stand-in quest, and try again next time.
+  if (tile !== null) d.runSync('INSERT OR IGNORE INTO quest_targets (week_key, tile) VALUES (?, ?)', week, tile);
+  return tile;
+}
+
+export function getFriendCount(): number {
+  return database().getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM friends')?.n ?? 0;
+}
+
+export type PaidReward = { key: string; kind: 'quest' | 'achievement'; title: string; bones: number; rareItemIds: string[]; at: number };
+
+export type QuestBoard = {
+  quests: (QuestState & { paid: boolean })[];
+  achievements: (AchievementState & { earnedAt: number | null })[];
+  targetTile: string | null;
+  lifetime: Lifetime;
+};
+
+function paidKeys(d: SQLiteDatabase): Map<string, number> {
+  return new Map(
+    d.getAllSync<{ key: string; at: number }>('SELECT key, at FROM quest_rewards').map((r) => [r.key, r.at]),
+  );
+}
+
+function board(d: SQLiteDatabase, now: number): QuestBoard {
+  const since = Math.min(startOfPeriod('week', now), startOfPeriod('month', now));
+  const facts = doneWalkSummaries(d, since).map((w) => toFact(w.summary));
+  const tile = targetTile(d, now, facts);
+  const paid = paidKeys(d);
+  const life = lifetime(d);
+  const hasFriends = getFriendCount() > 0;
+  return {
+    quests: questStates(now, facts, { hasFriends, targetTile: tile }).map((q) => ({
+      ...q,
+      paid: paid.has(q.key),
+    })),
+    achievements: achievementStates(life, { hasFriends }).map((a) => {
+      const earnedAt = paid.get(`achievement:${a.achievement.id}`) ?? null;
+      // Once earned, a badge stays earned (e.g. after putting a den item away).
+      return earnedAt === null ? { ...a, earnedAt } : { ...a, earnedAt, done: true, progress: a.achievement.goal };
+    }),
+    targetTile: tile,
+    lifetime: life,
+  };
+}
+
+export function getQuestBoard(now = Date.now()): QuestBoard {
+  return board(database(), now);
+}
+
+/**
+ * Pays out every finished quest and achievement not yet paid, once each.
+ * Runs when a walk ends (so the recap can show them) and when the quests
+ * screen opens. Returns what was just paid.
+ */
+export function settleQuests(now: number, walkId: string | null): PaidReward[] {
+  const d = database();
+  const paidNow: PaidReward[] = [];
+  d.withTransactionSync(() => {
+    const b = board(d, now);
+    const due: { key: string; kind: PaidReward['kind']; title: string; reward: Reward }[] = [
+      ...b.quests.filter((q) => q.done && !q.paid).map((q) => ({ key: q.key, kind: 'quest' as const, title: q.quest.title, reward: q.quest.reward })),
+      ...b.achievements
+        .filter((a) => a.done && a.earnedAt === null)
+        .map((a) => ({ key: `achievement:${a.achievement.id}`, kind: 'achievement' as const, title: a.achievement.title, reward: a.achievement.reward })),
+    ];
+    for (const r of due) {
+      const bones = 'bones' in r.reward ? r.reward.bones : 0;
+      const rareItemIds = 'rare' in r.reward ? pickRareItems(r.reward.rare, rewardSeed(r.key)) : [];
+      const res = d.runSync(
+        `INSERT OR IGNORE INTO quest_rewards (key, kind, title, bones, rare_item_ids_json, walk_id, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        r.key,
+        r.kind,
+        r.title,
+        bones,
+        JSON.stringify(rareItemIds),
+        walkId,
+        now,
+      );
+      if (res.changes === 0) continue;
+      if (bones > 0) d.runSync('UPDATE wallet SET bones = bones + ? WHERE id = 1', bones);
+      for (const itemId of rareItemIds) {
+        d.runSync('INSERT INTO rare_items (item_id, walk_id, earned_at) VALUES (?, ?, ?)', itemId, walkId ?? r.key, now);
+      }
+      paidNow.push({ key: r.key, kind: r.kind, title: r.title, bones, rareItemIds, at: now });
+    }
+  });
+  if (paidNow.length > 0) notify();
+  return paidNow;
+}
+
+/** Quests and achievements a walk completed, for its recap. */
+export function getRewardsForWalk(walkId: string): PaidReward[] {
+  return database()
+    .getAllSync<{ key: string; kind: PaidReward['kind']; title: string; bones: number; rare_item_ids_json: string; at: number }>(
+      'SELECT * FROM quest_rewards WHERE walk_id = ? ORDER BY kind DESC, at',
+      walkId,
+    )
+    .map((r) => ({ key: r.key, kind: r.kind, title: r.title, bones: r.bones, rareItemIds: JSON.parse(r.rare_item_ids_json), at: r.at }));
 }

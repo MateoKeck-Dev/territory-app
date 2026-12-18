@@ -12,7 +12,7 @@ import { useDen, useWardrobe } from '../../hooks/useSaveData';
 import { denImages } from '../../lib/art/images';
 import { catalogueItem, denItem } from '../../lib/den/catalogue';
 import { freeSpots } from '../../lib/den/grid';
-import { placeItem, removeFromDen, type OwnedInstance } from '../../lib/storage/saveData';
+import { placeItem, removeFromDen, settleQuests, type OwnedInstance } from '../../lib/storage/saveData';
 import { useTheme } from '../../lib/theme';
 import type { HomeStackParamList } from '../../navigation/types';
 
@@ -65,6 +65,8 @@ export function DenScreen({
 
   function place(instanceKey: string, x: number, y: number) {
     if (placeItem(instanceKey, x, y)) {
+      // Pays the decorating badge the moment it's earned, not when Quests opens.
+      settleQuests(Date.now(), null);
       setHeld(null);
       setSelectedKey(instanceKey);
       setNotice(null);

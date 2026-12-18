@@ -9,8 +9,7 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import { DenScene } from '../../components/den/DenScene';
 import { TerritoryMap } from '../../components/map/TerritoryMap';
 import { WalletBadge } from '../../components/WalletBadge';
-import { useActiveMarks, useDen, useWardrobe } from '../../hooks/useSaveData';
-import { useChallenges } from '../../hooks/useChallenges';
+import { useActiveMarks, useDen, useQuestBoard, useWardrobe } from '../../hooks/useSaveData';
 import { useDog } from '../../hooks/useDog';
 import { useOnboarding } from '../../hooks/useOnboarding';
 import { APP_NAME, useTheme } from '../../lib/theme';
@@ -27,9 +26,10 @@ export function HomeScreen({
   const den = useDen();
   const { equipped } = useWardrobe();
   const { width } = useWindowDimensions();
-  const { challenges } = useChallenges();
+  const board = useQuestBoard();
   const { justOnboarded } = useOnboarding();
-  const todayChallenge = challenges.find((c) => c.period === 'daily') ?? challenges[0];
+  const today = board.quests.filter((q) => q.quest.period === 'day');
+  const nextQuest = today.find((q) => !q.done);
 
   return (
     <ScreenContainer>
@@ -66,20 +66,26 @@ export function HomeScreen({
         </View>
       </Pressable>
 
-      {todayChallenge && (
+      <Pressable
+        onPress={() => navigation.getParent()?.navigate('Quests')}
+        accessibilityRole="button"
+        accessibilityLabel="Open today's quests"
+      >
         <Card>
           <View style={styles.rowBetween}>
             <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>
-              TODAY'S CHALLENGE
+              TODAY'S QUESTS
             </Text>
-            <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>{todayChallenge.reward}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>
+              {today.filter((q) => q.done).length} of {today.length} done
+            </Text>
           </View>
           <Text style={{ color: colors.text, fontSize: fontSizes.sm, marginTop: 4, marginBottom: 8 }}>
-            {todayChallenge.title}
+            {nextQuest ? nextQuest.quest.title : 'All done for today. New ones tomorrow!'}
           </Text>
-          <ProgressBar progress={todayChallenge.progress} />
+          <ProgressBar progress={today.length ? today.filter((q) => q.done).length / today.length : 0} />
         </Card>
-      )}
+      </Pressable>
 
       <Pressable
         onPress={() => navigation.navigate('Den')}
