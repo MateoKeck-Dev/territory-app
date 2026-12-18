@@ -6,7 +6,8 @@ import { Button } from '../../components/Button';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useDog } from '../../hooks/useDog';
 import { useActiveWalk, useTicker } from '../../hooks/useSaveData';
-import { endWalk, ensureTracking } from '../../lib/walk/tracker';
+import * as Location from 'expo-location';
+import { endWalk, ensureTracking, simulateWalking } from '../../lib/walk/tracker';
 import { formatDistance, formatDuration } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import type { WalkStackParamList } from '../../navigation/types';
@@ -125,7 +126,39 @@ export function WalkActiveScreen({
       )}
 
       <Button label="End walk" size="lg" variant="danger" loading={ending} disabled={ending} onPress={confirmEnd} />
+
+      {__DEV__ && <DevSimulator />}
     </ScreenContainer>
+  );
+}
+
+/** Development builds only: fake some walking to test marks, buzz and the recap at a desk. */
+function DevSimulator() {
+  const { colors, fontSizes } = useTheme();
+  const [busy, setBusy] = useState(false);
+  const [legs, setLegs] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function simulate() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const here = await Location.getLastKnownPositionAsync().catch(() => null);
+      const from = here ? { lat: here.coords.latitude, lng: here.coords.longitude } : undefined;
+      // Turn 90° each leg so a few taps walk a loop through new tiles.
+      const ran = await simulateWalking(400, (legs % 4) * 90, from);
+      if (ran) setLegs((n) => n + 1);
+      else setNote('No location yet to start from. Wait for a GPS fix, then try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={{ alignItems: 'center', gap: 4 }}>
+      <Button label="Simulate 400 m (dev)" variant="ghost" loading={busy} disabled={busy} onPress={simulate} />
+      <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>{note ?? 'Development builds only'}</Text>
+    </View>
   );
 }
 

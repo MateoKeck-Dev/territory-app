@@ -15,6 +15,8 @@ import type { TileVisitKind } from '../game/marks';
 
 const CHANNEL_ID = 'walk-buzz';
 const NOTIFICATION_ID = 'walk-buzz';
+/** A quiet channel for notices (no buzz), so they aren't mistaken for a mark. */
+const NOTICE_CHANNEL_ID = 'walk-notices';
 
 let lastBuzzAt = 0;
 
@@ -32,6 +34,13 @@ export async function prepareBuzz(): Promise<boolean> {
       sound: null,
       enableVibrate: true,
       vibrationPattern: [0, 200, 120, 200],
+    });
+    await Notifications.setNotificationChannelAsync(NOTICE_CHANNEL_ID, {
+      name: 'Walk notices',
+      description: 'Quiet notes about your walks, such as a forgotten walk being saved',
+      importance: Notifications.AndroidImportance.LOW,
+      sound: null,
+      enableVibrate: false,
     });
   }
   const current = await Notifications.getPermissionsAsync();
@@ -88,5 +97,21 @@ export async function clearBuzz(): Promise<void> {
     await Notifications.dismissNotificationAsync(NOTIFICATION_ID);
   } catch {
     // nothing to clear
+  }
+}
+
+/** Tells the owner a forgotten walk was ended for them (no shaming, just a heads-up). */
+export async function notifyWalkAutoEnded(): Promise<void> {
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Walk saved',
+        body: "Looks like you got home, so we ended the walk for you. Open Territory to see what you earned.",
+        sound: false,
+      },
+      trigger: Platform.OS === 'android' ? { channelId: NOTICE_CHANNEL_ID } : null,
+    });
+  } catch (err) {
+    console.warn('[walk] could not post auto-end notice:', err);
   }
 }

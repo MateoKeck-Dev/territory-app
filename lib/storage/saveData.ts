@@ -213,6 +213,16 @@ export function saveWalkProgress(
 
 export type RoutePoint = { lat: number; lng: number; t: number; tooFast: boolean };
 
+/** Finished walks, newest first: the owner's private walk history. */
+export function getRecentWalks(limit: number): SavedWalk[] {
+  return database()
+    .getAllSync<WalkRow>(
+      "SELECT * FROM walks WHERE status = 'done' ORDER BY started_at DESC LIMIT ?",
+      limit,
+    )
+    .map(toSavedWalk);
+}
+
 export function getRoute(walkId: string): RoutePoint[] {
   return database()
     .getAllSync<{ lat: number; lng: number; t: number; too_fast: number }>(
