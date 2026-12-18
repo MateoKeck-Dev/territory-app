@@ -154,8 +154,10 @@ export async function uploadDogPhoto(
   try {
     await rpc('set_my_photo', { p_path: path });
   } catch (err) {
-    // The card still shows the old photo: don't leave the new one lying about.
-    await storage.remove([path]).catch(() => {});
+    // The server said no, so the card still shows the old photo: don't
+    // leave the new one lying about. If the answer was lost on the way
+    // (offline), the card may already point at the new photo: keep it.
+    if (!(err instanceof CloudError && err.problem === 'offline')) await storage.remove([path]).catch(() => {});
     throw err;
   }
   if (oldPath && oldPath !== path) await storage.remove([oldPath]).catch(() => {});
