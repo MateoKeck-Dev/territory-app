@@ -80,6 +80,7 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
   - the buzz in a pocket;
   - the map style;
   - dragging in the den, and that the tray and Done stay reachable while decorating on a short phone (375×667);
+  - selecting den items with VoiceOver and TalkBack (double tap) while decorating;
   - photo picking;
   - opening friend links;
   - two phones becoming friends and sniffing each other.
