@@ -30,13 +30,15 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "We track your walk on your phone, even in the background, to measure distance and find sniff spots. Your route stays on your device and is never sent to our servers — only a summary is.",
-          "locationWhenInUsePermission": "We track your walk on your phone to measure distance and find sniff spots. Your route stays on your device and is never sent to our servers — only a summary is.",
-          "locationAlwaysPermission": "We track your walk on your phone, even in the background, to measure distance and find sniff spots. Your route stays on your device and is never sent to our servers — only a summary is.",
+          "locationAlwaysAndWhenInUsePermission": "Territory tracks your walk with the screen off, so you can keep your phone in your pocket. Your route stays on your phone and is never sent to our servers.",
+          "locationWhenInUsePermission": "Territory tracks your walk to find the tiles and scent marks your dog passes. Your route stays on your phone and is never sent to our servers.",
+          "locationAlwaysPermission": "Territory tracks your walk with the screen off, so you can keep your phone in your pocket. Your route stays on your phone and is never sent to our servers.",
           "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
-      ]
+      ],
+      "expo-notifications"
     ]
   }
 }

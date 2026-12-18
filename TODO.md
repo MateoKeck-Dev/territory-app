@@ -2,18 +2,10 @@
 
 ## Cleanup
 
-- **Wire `lib/walkTask.ts` up to the new local-first walk model.** Walks are
-  GPS-tracked on-device (background location, same as this file already
-  does); the correction is what happens with that data. Distance, active
-  minutes, route, sniff spots, and new-vs-regular route detection should all
-  be computed on the phone and stored locally (SQLite) as the walk happens,
-  with only a summary (`distance_m`, `active_minutes`, `sniff_spots_hit`,
-  `route_novelty`) ever synced to the server — not the current
-  `walkTask.ts` behavior of streaming raw points to `/walks/{id}/points`
-  during the walk, which assumed server-side distance/claim computation.
-  Kept in place deliberately (it's the base for this — the location
-  tracking plumbing stays, the sync model needs to change), left unused by
-  this mock UI for now.
+- **Sync a walk summary to territory-api.** Phase 1 keeps everything on the
+  phone (SQLite: `lib/storage/saveData.ts`). Routes and tiles should stay
+  local; only a summary and (for friends, phase 3) mark tiles should ever
+  reach the server. `lib/api.ts`'s `uploadWalkPoints` is now unused.
 
 ## Onboarding
 
