@@ -81,6 +81,7 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
   - the map style;
   - dragging in the den, and that the tray and Done stay reachable while decorating on a short phone (375×667);
   - selecting den items with VoiceOver and TalkBack (double tap) while decorating;
+  - the store's purchase sheet at the largest text size (trade-ins and buttons reachable by scrolling);
   - photo picking;
   - opening friend links;
   - two phones becoming friends and sniffing each other.
