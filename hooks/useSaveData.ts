@@ -6,6 +6,7 @@ import {
   getActiveWalk,
   getMarkedTiles,
   getRareItems,
+  getRecentWalks,
   getRoute,
   getWalk,
   getWallet,
@@ -54,6 +55,13 @@ const readActiveMarks = () => getMarkedTiles(Date.now() - MARK_LIFETIME_MS);
 /** Tiles with one of this dog's marks that hasn't faded yet. */
 export function useActiveMarks(): TileState[] {
   return useSaveDataQuery(readActiveMarks);
+}
+
+const readRecentWalks = () => getRecentWalks(20);
+
+/** The owner's own recent walks. Private: never shown to anyone else. */
+export function useRecentWalks(): SavedWalk[] {
+  return useSaveDataQuery(readRecentWalks);
 }
 
 export function useActiveWalk(): SavedWalk | null {

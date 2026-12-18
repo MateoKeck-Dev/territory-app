@@ -21,6 +21,8 @@ Everything below is covered by automated tests, the typecheck, and a successful 
 - **The buzz.** You feel a tap when you pass a mark or a new tile. With the app open it uses haptics. With the screen off it sends a vibrating notification; each one replaces the last, and there is at most one every 20 s.
 - **Recap screen.** Shows the map with your route, with too-fast stretches greyed out. The tiles you passed are coloured: gold for your marks, green with a star for new tiles. Below the map: time, distance, marks passed, new tiles, the bones earned line by line, any rare items with their art, and progress toward the next rare item.
 - **Game-styled map** (Mapbox Standard, restyled). Warm flat colours, no 3D, no shop or transit labels, and a faint hex grid when zoomed in. It appears as a card on Home and as a full-screen map.
+- **Forgotten walks end themselves.** If nothing has moved for 45 minutes (End never pressed), the walk ends as of the last time the dog moved, and a quiet notification says so. iOS stops sending locations while the phone sits still, so on iPhone this check also runs when the app opens.
+- **Private walk history** on the dog's profile, marked "Only you can see this", alongside the dog's rare finds.
 - **Saved on the phone (SQLite).** Bones, rare items, marks, walks and routes. Nothing is spent yet.
 - **Placeholder art drawn in code.** Each item is its own PNG in `assets/items/` and `assets/map/`, named in lowercase with dashes. To use real art, replace a file with one of the same name; no code changes are needed. To redraw the placeholders, run `npm run art`.
 
@@ -83,6 +85,8 @@ Territory needs a **development build**: background location and Mapbox don't wo
    npx expo start --dev-client
    ```
 5. **On the phone:** when asked, allow location **Always**. iOS asks for "While using" first, so pick *Change to Always Allow*, or set it in Settings → Territory → Location. Also allow notifications, which are how the buzz works with the screen off.
+
+**Testing at a desk:** development builds show a **Simulate 400 m (dev)** button on the walk screen. It feeds fake walking into the real tracker, turning 90° each tap, so you can see buzzes, marks, the recap and bones without going outside. It never appears in release builds.
 
 **Trying it out:** remember the privacy zone. Nothing is marked in the first ~200 m from home. Walk a few blocks: on your first walk every tile is new, so you'll feel buzzes once you're past the zone. Walk the same route a few hours later to see your marks pay.
 

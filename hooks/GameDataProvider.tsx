@@ -3,7 +3,6 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { mockDog, type DogProfile } from '../mocks/dog';
 import { mockInventory, type InventoryItem } from '../mocks/items';
-import { mockWalkHistory, type WalkRecord } from '../mocks/walkHistory';
 
 type GameData = {
   dog: DogProfile;
@@ -21,8 +20,6 @@ type GameData = {
   ownedCatalogueIds: string[];
   buyCatalogueItem: (id: string) => void;
 
-  walkHistory: WalkRecord[];
-  addWalkRecord: (record: WalkRecord) => void;
 
   hasOnboarded: boolean;
   completeOnboarding: () => void;
@@ -51,7 +48,7 @@ const GameDataContext = createContext<GameData | undefined>(undefined);
 
 /**
  * Single in-memory store for all the mock "save data" screens share
- * (coins, inventory, dog, walk history, catalogue ownership). Walks,
+ * (coins, inventory, dog, catalogue ownership). Walks,
  * marks, bones and rare items are real save data instead: see
  * lib/storage/saveData.ts and hooks/useSaveData.ts. This is the data-access layer: screens read it
  * through the useDog/useInventory/etc. hooks, never
@@ -65,7 +62,6 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
   const [coins, setCoins] = useState(240);
   const [inventory, setInventory] = useState<InventoryItem[]>(mockInventory);
   const [ownedCatalogueIds, setOwnedCatalogueIds] = useState<string[]>([]);
-  const [walkHistory, setWalkHistory] = useState<WalkRecord[]>(mockWalkHistory);
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(() => loadSaved(ONBOARDED_KEY, false));
 
   useEffect(() => {
@@ -123,10 +119,6 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
     setOwnedCatalogueIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
 
-  const addWalkRecord = useCallback((record: WalkRecord) => {
-    setWalkHistory((prev) => [record, ...prev]);
-  }, []);
-
   const completeOnboarding = useCallback(() => {
     setHasOnboarded(true);
     setJustOnboarded(true);
@@ -146,8 +138,6 @@ export function GameDataProvider({ children }: { children: React.ReactNode }) {
     toggleDisplay,
     ownedCatalogueIds,
     buyCatalogueItem,
-    walkHistory,
-    addWalkRecord,
     hasOnboarded,
     completeOnboarding,
     justOnboarded,

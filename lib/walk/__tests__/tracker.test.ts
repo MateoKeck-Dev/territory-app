@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   task: null as null | TaskBody,
   started: false,
   buzzes: [] as string[][],
+  autoEnded: 0,
 }));
 
 vi.mock('expo-sqlite', async () => {
@@ -69,6 +70,9 @@ vi.mock('expo-location', () => ({
 vi.mock('../buzz', () => ({
   prepareBuzz: async () => {},
   clearBuzz: async () => {},
+  notifyWalkAutoEnded: async () => {
+    h.autoEnded += 1;
+  },
   buzzFor: async (kinds: string[]) => {
     if (kinds.some((k) => k !== 'plain')) h.buzzes.push(kinds);
   },
@@ -107,6 +111,7 @@ describe('walk tracker', () => {
     h.task = null;
     h.started = false;
     h.buzzes = [];
+    h.autoEnded = 0;
     vi.useFakeTimers({ toFake: ['Date'] });
   });
 
@@ -225,6 +230,39 @@ describe('walk tracker', () => {
     const summary = save.getWalk(id!)!.summary!;
     expect(summary.tooFastDistanceM).toBeGreaterThan(1000);
     expect(summary.countedDistanceM).toBeLessThan(700);
+  });
+
+  it('ends a forgotten walk by itself, as of the last time the dog moved', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    const home = fixes[fixes.length - 1];
+    // Phone sits on the hall table, still reporting, for 50 minutes.
+    const still: LocationObject[] = [];
+    for (let i = 1; i <= 50; i++) still.push({ ...home, timestamp: home.timestamp + i * 60000 });
+    await deliver(still);
+
+    expect(tracker.hasActiveWalk()).toBe(false);
+    expect(h.started).toBe(false);
+    expect(h.autoEnded).toBe(1);
+    const walks = save.getRecentWalks(5);
+    expect(walks).toHaveLength(1);
+    expect(walks[0].endedAt).toBe(home.timestamp);
+    expect(walks[0].summary!.qualifies).toBe(true);
+  });
+
+  it('ends a forgotten walk when the app opens, if the OS stopped sending locations', async () => {
+    const { tracker } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    await deliver(outAndBack(t0 + 1000));
+    expect(await tracker.endStaleWalk(t0 + 20 * 60000)).toBeNull();
+    expect(await tracker.endStaleWalk(t0 + 3 * 3600000)).toBeTruthy();
+    expect(tracker.hasActiveWalk()).toBe(false);
   });
 
   it('resumes the same walk if start is pressed again', async () => {

@@ -85,3 +85,19 @@ export async function clearBuzz(): Promise<void> {
     // nothing to clear
   }
 }
+
+/** Tells the owner a forgotten walk was ended for them (no shaming, just a heads-up). */
+export async function notifyWalkAutoEnded(): Promise<void> {
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Walk saved',
+        body: "Looks like you got home, so we ended the walk for you. Open Territory to see what you earned.",
+        sound: false,
+      },
+      trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
+    });
+  } catch (err) {
+    console.warn('[walk] could not post auto-end notice:', err);
+  }
+}

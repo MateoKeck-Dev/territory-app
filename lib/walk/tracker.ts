@@ -17,7 +17,8 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 
-import { finalizeWalk, newWalkProgress, processFix, type Fix } from '../game/walkEngine';
+import { AUTO_END_AFTER_STILL_MS } from '../game/config';
+import { finalizeWalk, newWalkProgress, processFix, type Fix, type WalkProgress } from '../game/walkEngine';
 import type { TileVisitKind } from '../game/marks';
 import { pickRareItems } from '../game/rareItems';
 import { localDayKey } from '../game/rewards';
@@ -31,7 +32,7 @@ import {
   saveWalkProgress,
   type SavedWalk,
 } from '../storage/saveData';
-import { buzzFor, clearBuzz, prepareBuzz } from './buzz';
+import { buzzFor, clearBuzz, notifyWalkAutoEnded, prepareBuzz } from './buzz';
 
 export const WALK_LOCATION_TASK = 'territory-walk-location-task';
 
@@ -83,10 +84,50 @@ async function ingest(locations: Location.LocationObject[]): Promise<void> {
   // Save even when no fix was accepted: standing still still moves the
   // speed reference, and losing that between batches would let a long
   // stop dilute the speed of a drive that follows it.
-  if (progress === walk.progress) return;
+  if (progress !== walk.progress) {
+    saveWalkProgress(walk.id, progress, points);
+    await buzzFor(kinds);
+  }
 
-  saveWalkProgress(walk.id, progress, points);
-  await buzzFor(kinds);
+  const latest = fixes.length > 0 ? fixes[fixes.length - 1].t : 0;
+  if (latest > 0 && isStale(walk.startedAt, progress, latest)) {
+    await autoEnd();
+  }
+}
+
+/** When the dog last clearly moved (or the walk started, if it never did). */
+function lastMovedAt(startedAt: number, progress: WalkProgress): number {
+  return progress.last?.t ?? startedAt;
+}
+
+function isStale(startedAt: number, progress: WalkProgress, now: number): boolean {
+  return now - lastMovedAt(startedAt, progress) >= AUTO_END_AFTER_STILL_MS;
+}
+
+/** Ends a forgotten walk as of the last time the dog moved. Runs inside the queue. */
+async function autoEnd(): Promise<string | null> {
+  const walk = getActiveWalk();
+  if (!walk) return null;
+  await stopTracking();
+  await clearBuzz();
+  const id = finishWalk(walk, lastMovedAt(walk.startedAt, walk.progress));
+  await notifyWalkAutoEnded();
+  return id;
+}
+
+/**
+ * Call when the app opens: if the active walk has had no movement for
+ * AUTO_END_AFTER_STILL_MS, ends it (iOS stops sending locations while the
+ * phone sits still, so the background task can't always catch this).
+ * Returns the ended walk's id, or null.
+ */
+export async function endStaleWalk(now = Date.now()): Promise<string | null> {
+  let ended: string | null = null;
+  await enqueue(async () => {
+    const walk = getActiveWalk();
+    if (walk && isStale(walk.startedAt, walk.progress, now)) ended = await autoEnd();
+  });
+  return ended;
 }
 
 type LocationTaskData = { locations: Location.LocationObject[] };
@@ -190,4 +231,44 @@ function finishWalk(walk: SavedWalk, endedAt: number): string {
 /** Whether a walk is in progress (e.g. the app was closed mid-walk). */
 export function hasActiveWalk(): boolean {
   return getActiveWalk() !== null;
+}
+
+/**
+ * DEVELOPMENT ONLY: feeds a fake stretch of walking into the active walk,
+ * exactly as if the OS had delivered it, so the whole loop (marks, buzz,
+ * recap, bones) can be tried at a desk. Walks `meters` at 1.4 m/s from the
+ * last position (or `from`), heading `bearingDeg`. Timestamps run forward
+ * from now, so real GPS fixes are ignored until the clock catches up.
+ */
+export async function simulateWalking(
+  meters: number,
+  bearingDeg: number,
+  from?: { lat: number; lng: number },
+): Promise<void> {
+  if (!__DEV__) return;
+  const walk = getActiveWalk();
+  if (!walk) return;
+  const origin = walk.progress.last ?? from;
+  if (!origin) return;
+  const t0 = Math.max(Date.now(), (walk.progress.last?.t ?? 0) + 10000);
+  const rad = (bearingDeg * Math.PI) / 180;
+  const stepM = 14; // 10 s at walking pace
+  const locations: Location.LocationObject[] = [];
+  for (let i = 1; i * stepM <= meters; i++) {
+    const north = Math.cos(rad) * i * stepM;
+    const east = Math.sin(rad) * i * stepM;
+    locations.push({
+      timestamp: t0 + i * 10000,
+      coords: {
+        latitude: origin.lat + north / 111320,
+        longitude: origin.lng + east / (111320 * Math.cos((origin.lat * Math.PI) / 180)),
+        accuracy: 5,
+        altitude: null,
+        altitudeAccuracy: null,
+        heading: null,
+        speed: 1.4,
+      },
+    });
+  }
+  await enqueue(() => ingest(locations));
 }

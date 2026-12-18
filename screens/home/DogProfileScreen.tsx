@@ -1,67 +1,91 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '../../components/Card';
 import { DogAvatar } from '../../components/DogAvatar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { useDog } from '../../hooks/useDog';
-import { useGameData } from '../../hooks/GameDataProvider';
+import { useRareItems, useRecentWalks } from '../../hooks/useSaveData';
+import { rareItemName } from '../../lib/game/rareItems';
+import { formatDistance, formatMinutes } from '../../lib/format';
+import { rareItemImage } from '../../lib/itemImages';
 import { useTheme } from '../../lib/theme';
 
-export function DogProfileScreen() {
-  const { colors, spacing, fontSizes, fontWeights } = useTheme();
-  const { dog } = useDog();
-  const { walkHistory } = useGameData();
+function dayLabel(ms: number): string {
+  const d = new Date(ms);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
 
-  const stats: { label: string; value: string }[] = [
-    { label: 'Total walks', value: String(dog.stats.totalWalks) },
-    { label: 'Distance', value: `${dog.stats.totalDistanceKm.toFixed(1)} km` },
-    { label: 'Streak', value: `${dog.stats.streakDays} days` },
-    { label: 'Items found', value: String(dog.stats.itemsFound) },
-  ];
+/**
+ * The dog's profile: the dog, their rare finds, and (below a clear line)
+ * the owner's own walk history, which nobody else ever sees.
+ */
+export function DogProfileScreen() {
+  const { colors, fontSizes, fontWeights } = useTheme();
+  const { dog } = useDog();
+  const rareItems = useRareItems();
+  const walks = useRecentWalks();
 
   return (
     <ScreenContainer>
       <View style={styles.header}>
         <DogAvatar markings={dog.markings} size={96} />
-        <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>
-          {dog.name}
-        </Text>
+        <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>{dog.name}</Text>
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>{dog.breed}</Text>
       </View>
 
-      <View style={styles.statsGrid}>
-        {stats.map((stat) => (
-          <Card key={stat.label} style={styles.statCard}>
-            <Text style={{ color: colors.text, fontSize: fontSizes.lg, fontWeight: fontWeights.bold }}>
-              {stat.value}
-            </Text>
-            <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, textAlign: 'center' }}>
-              {stat.label}
+      <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>Rare finds</Text>
+      {rareItems.length === 0 ? (
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
+          Explore tiles you haven't visited this month to find rare items.
+        </Text>
+      ) : (
+        <View style={styles.rareGrid}>
+          {rareItems.map((item) => {
+            const image = rareItemImage(item.itemId);
+            return (
+              <View key={item.id} style={styles.rareItem}>
+                {image && <Image source={image} style={styles.rareImage} />}
+                <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, textAlign: 'center' }}>
+                  {rareItemName(item.itemId)}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+      <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold, marginTop: 8 }}>
+        Your walks
+      </Text>
+      <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>Only you can see this.</Text>
+      {walks.length === 0 && (
+        <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>Your walks will show up here.</Text>
+      )}
+      {walks.map((walk) =>
+        walk.summary ? (
+          <Card key={walk.id} style={styles.walkRow}>
+            <Text style={{ color: colors.text, fontWeight: fontWeights.bold }}>{dayLabel(walk.startedAt)}</Text>
+            <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
+              {formatMinutes(walk.summary.durationMs)} · {formatDistance(walk.summary.countedDistanceM)} ·{' '}
+              {walk.summary.rewards.bones} bones
+              {walk.rareItemIds.length > 0 ? ` · ${walk.rareItemIds.length} rare` : ''}
             </Text>
           </Card>
-        ))}
-      </View>
-
-      <Text style={{ color: colors.text, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>
-        Walk history
-      </Text>
-      {walkHistory.map((walk) => (
-        <Card key={walk.id} style={styles.walkRow}>
-          <Text style={{ color: colors.text, fontWeight: fontWeights.bold, width: 80 }}>{walk.dateLabel}</Text>
-          <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
-            {walk.distanceKm.toFixed(1)} km · {walk.activeMinutes} min · {walk.sniffSpotsHit} sniff spot
-            {walk.sniffSpotsHit === 1 ? '' : 's'} · {walk.itemsFound} found
-          </Text>
-        </Card>
-      ))}
+        ) : null,
+      )}
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
   header: { alignItems: 'center', gap: 4 },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  statCard: { flexBasis: '47%', alignItems: 'center', gap: 2 },
+  rareGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  rareItem: { width: 72, alignItems: 'center', gap: 2 },
+  rareImage: { width: 56, height: 56 },
   walkRow: { gap: 4 },
 });

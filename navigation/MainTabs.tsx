@@ -12,7 +12,7 @@ import { SocialStackNavigator } from './SocialStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
 import { useTheme } from '../lib/theme';
-import { hasActiveWalk } from '../lib/walk/tracker';
+import { endStaleWalk, hasActiveWalk } from '../lib/walk/tracker';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -33,8 +33,17 @@ export function MainTabs() {
   const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
 
   // Reopened mid-walk (the walk keeps tracking with the app closed): go back to it.
+  // A walk left running with no movement for a long time ends itself first.
   useEffect(() => {
-    if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+    let cancelled = false;
+    endStaleWalk()
+      .catch((err) => console.warn('[walk] could not check for a forgotten walk:', err))
+      .finally(() => {
+        if (!cancelled && hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [rootNavigation]);
 
   return (
