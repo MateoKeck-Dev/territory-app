@@ -74,7 +74,9 @@ export function DenScreen() {
   const muted = { color: colors.textMuted, fontSize: fontSizes.xs } as const;
 
   return (
-    <ScreenContainer scroll={!editing}>
+    // While decorating the page can't scroll (dragging items would scroll it),
+    // so the scene stays put and the controls below scroll in the space left.
+    <ScreenContainer scroll={!editing} style={editing ? { flex: 1 } : undefined}>
       <View style={styles.rowBetween}>
         <Text style={{ color: colors.text, fontSize: fontSizes.lg, fontWeight: fontWeights.bold }}>
           {dog.name}'s den
@@ -105,7 +107,7 @@ export function DenScreen() {
       )}
 
       {editing && (
-        <View style={{ gap: spacing.md }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
           {notice && <Text style={{ color: colors.danger, fontSize: fontSizes.sm }}>{notice}</Text>}
 
           {held ? (
@@ -174,9 +176,9 @@ export function DenScreen() {
             </ScrollView>
           )}
 
-          <Button label="Done" onPress={finish} />
-        </View>
+        </ScrollView>
       )}
+      {editing && <Button label="Done" onPress={finish} />}
     </ScreenContainer>
   );
 }
