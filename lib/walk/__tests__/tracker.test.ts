@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   startOptions: null as null | Record<string, unknown>,
   failStart: false,
   buzzDenied: false,
+  stopDelay: null as null | Promise<void>,
 }));
 
 vi.mock('expo-sqlite', async () => {
@@ -70,6 +71,10 @@ vi.mock('expo-location', () => ({
     h.startOptions = options;
   },
   stopLocationUpdatesAsync: async () => {
+    // A slow native stop: only the next call waits for it.
+    const delay = h.stopDelay;
+    h.stopDelay = null;
+    if (delay) await delay;
     h.started = false;
   },
 }));
@@ -122,6 +127,7 @@ describe('walk tracker', () => {
     h.startOptions = null;
     h.failStart = false;
     h.buzzDenied = false;
+    h.stopDelay = null;
     vi.useFakeTimers({ toFake: ['Date'] });
   });
 
@@ -291,6 +297,56 @@ describe('walk tracker', () => {
     await deliver(poor);
     expect(tracker.hasActiveWalk()).toBe(true);
     expect(h.autoEnded).toBe(0);
+  });
+
+  it('does not count poor GPS as standing still when good GPS comes back near the last point', async () => {
+    const { tracker } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    const last = fixes[fixes.length - 1];
+    // 50 minutes of poor fixes (the dog may have walked a loop)...
+    const batch: LocationObject[] = [];
+    for (let i = 1; i <= 50; i++) {
+      batch.push({ ...last, coords: { ...last.coords, accuracy: 500 }, timestamp: last.timestamp + i * 60000 });
+    }
+    // ...then good GPS again, back near where it was lost.
+    batch.push({ ...last, timestamp: last.timestamp + 51 * 60000 });
+    batch.push({ ...last, timestamp: last.timestamp + 52 * 60000 });
+    await deliver(batch);
+    expect(tracker.hasActiveWalk()).toBe(true);
+    expect(h.autoEnded).toBe(0);
+  });
+
+  it('End pressed as the walk ends by itself, with a slow stop, leaves the next walk alone', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    const home = fixes[fixes.length - 1];
+    const still: LocationObject[] = [];
+    for (let i = 1; i <= 50; i++) still.push({ ...home, timestamp: home.timestamp + i * 60000 });
+    let release!: () => void;
+    h.stopDelay = new Promise<void>((r) => (release = r));
+    // The auto-end batch, End, and a new walk all land together.
+    const autoEnding = h.task!({ data: { locations: still } });
+    const ending = tracker.endWalk();
+    vi.setSystemTime(home.timestamp + 60 * 60000);
+    const starting = tracker.startWalk();
+    // Let everything that isn't waiting on the slow stop run, then finish it.
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    await autoEnding;
+    expect(await ending).toBeNull(); // already ended by itself
+    const second = await starting;
+    expect(second.ok).toBe(true);
+    expect(save.getActiveWalk()?.id).toBe(second.ok && second.walkId);
+    expect(h.started).toBe(true);
+    expect(save.getRecentWalks(5)).toHaveLength(1);
   });
 
   it('ends at the stop even if the same batch then carries on moving', async () => {
