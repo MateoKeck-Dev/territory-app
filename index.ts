@@ -3,7 +3,7 @@ import { registerRootComponent } from 'expo';
 // Registers the background location task. Must happen at module load, before
 // App renders, so it's also registered in a headless relaunch (no screen
 // mounted) when iOS wakes the app to deliver location updates.
-import './lib/walkTask';
+import './lib/walk/tracker';
 import App from './App';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

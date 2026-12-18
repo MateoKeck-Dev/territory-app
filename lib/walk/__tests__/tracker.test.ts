@@ -1,0 +1,210 @@
+/// <reference types="node" />
+/**
+ * End-to-end test of a walk on the phone: GPS fixes go into the background
+ * task, get scored and saved, and "End walk" pays out. expo-sqlite is
+ * replaced by Node's built-in SQLite (same SQL), and the OS location and
+ * notification APIs by fakes.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+type LocationObject = {
+  coords: { latitude: number; longitude: number; accuracy: number | null };
+  timestamp: number;
+};
+type TaskBody = (arg: { data?: { locations: LocationObject[] }; error?: { message: string } }) => Promise<void>;
+
+const h = vi.hoisted(() => ({
+  task: null as null | TaskBody,
+  started: false,
+  buzzes: [] as string[][],
+}));
+
+vi.mock('expo-sqlite', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  return {
+    openDatabaseSync: () => {
+      const raw = new DatabaseSync(':memory:');
+      const args = (params: unknown[]) => params as (string | number | null)[];
+      return {
+        execSync: (sql: string) => raw.exec(sql),
+        getFirstSync: (sql: string, ...params: unknown[]) => raw.prepare(sql).get(...args(params)) ?? null,
+        getAllSync: (sql: string, ...params: unknown[]) => raw.prepare(sql).all(...args(params)),
+        runSync: (sql: string, ...params: unknown[]) => raw.prepare(sql).run(...args(params)),
+        withTransactionSync: (fn: () => void) => {
+          raw.exec('BEGIN');
+          try {
+            fn();
+            raw.exec('COMMIT');
+          } catch (e) {
+            raw.exec('ROLLBACK');
+            throw e;
+          }
+        },
+      };
+    },
+  };
+});
+
+vi.mock('expo-task-manager', () => ({
+  defineTask: (_name: string, body: TaskBody) => {
+    h.task = body;
+  },
+}));
+
+vi.mock('expo-location', () => ({
+  Accuracy: { BestForNavigation: 6 },
+  LocationActivityType: { Fitness: 3 },
+  hasServicesEnabledAsync: async () => true,
+  requestForegroundPermissionsAsync: async () => ({ granted: true }),
+  requestBackgroundPermissionsAsync: async () => ({ granted: true }),
+  hasStartedLocationUpdatesAsync: async () => h.started,
+  startLocationUpdatesAsync: async () => {
+    h.started = true;
+  },
+  stopLocationUpdatesAsync: async () => {
+    h.started = false;
+  },
+}));
+
+vi.mock('../buzz', () => ({
+  prepareBuzz: async () => {},
+  clearBuzz: async () => {},
+  buzzFor: async (kinds: string[]) => {
+    if (kinds.some((k) => k !== 'plain')) h.buzzes.push(kinds);
+  },
+}));
+
+const HOME = { lat: 51.5074, lng: -0.1278 };
+const DAY = 24 * 3600 * 1000;
+
+function east(meters: number) {
+  return { lat: HOME.lat, lng: HOME.lng + meters / (111320 * Math.cos((HOME.lat * Math.PI) / 180)) };
+}
+
+/** Out 800 m east and back home, at walking pace, one fix every 10 s. */
+function outAndBack(t0: number, speedMps = 1.4): LocationObject[] {
+  const fixes: LocationObject[] = [];
+  const step = speedMps * 10;
+  const legs = Math.floor(800 / step);
+  for (let i = 0; i <= 2 * legs; i++) {
+    const m = i <= legs ? i * step : (2 * legs - i) * step;
+    const p = east(m);
+    fixes.push({ coords: { latitude: p.lat, longitude: p.lng, accuracy: 5 }, timestamp: t0 + i * 10000 });
+  }
+  return fixes;
+}
+
+async function deliver(fixes: LocationObject[]) {
+  // The OS hands fixes over in batches.
+  for (let i = 0; i < fixes.length; i += 7) {
+    await h.task!({ data: { locations: fixes.slice(i, i + 7) } });
+  }
+}
+
+describe('walk tracker', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    h.task = null;
+    h.started = false;
+    h.buzzes = [];
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  async function load() {
+    const tracker = await import('../tracker');
+    const save = await import('../../storage/saveData');
+    return { tracker, save };
+  }
+
+  it('tracks a walk, places marks away from home, and pays out', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+
+    const started = await tracker.startWalk();
+    expect(started.ok).toBe(true);
+    expect(h.started).toBe(true);
+
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    vi.setSystemTime(fixes[fixes.length - 1].timestamp + 1000);
+    const walkId = await tracker.endWalk();
+    expect(walkId).toBeTruthy();
+    expect(h.started).toBe(false);
+
+    const walk = save.getWalk(walkId!)!;
+    expect(walk.status).toBe('done');
+    const summary = walk.summary!;
+    expect(summary.countedDistanceM).toBeGreaterThan(1500);
+    expect(summary.newTiles).toBeGreaterThan(5);
+    expect(summary.qualifies).toBe(true);
+    expect(h.buzzes.length).toBeGreaterThan(0);
+
+    const route = save.getRoute(walkId!);
+    expect(route.length).toBeGreaterThan(100);
+
+    // No mark anywhere near home.
+    const { distanceMeters } = await import('../../game/geo');
+    const { tileCenter } = await import('../../game/tiles');
+    const marks = save.getMarkedTiles(0);
+    expect(marks.length).toBe(summary.visits.length);
+    for (const m of marks) expect(distanceMeters(tileCenter(m.tile), HOME)).toBeGreaterThan(200);
+
+    const wallet = save.getWallet();
+    expect(wallet.bones).toBe(summary.rewards.bones);
+    expect(wallet.rareItemCount).toBe(summary.rewards.rareItems);
+    expect(save.getRareItems()).toHaveLength(summary.rewards.rareItems);
+    expect(wallet.lastWalkDay).toBe('2026-12-18');
+
+    // Ending twice pays nothing more.
+    expect(await tracker.endWalk()).toBeNull();
+    expect(save.getWallet().bones).toBe(wallet.bones);
+  });
+
+  it('pays for passing your own marks on the next walk', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const first = outAndBack(t0 + 1000);
+    await deliver(first);
+    vi.setSystemTime(first[first.length - 1].timestamp + 1000);
+    await tracker.endWalk();
+    const bonesAfterFirst = save.getWallet().bones;
+
+    const t1 = t0 + 2 * DAY;
+    vi.setSystemTime(t1);
+    await tracker.startWalk();
+    const second = outAndBack(t1 + 1000);
+    await deliver(second);
+    vi.setSystemTime(second[second.length - 1].timestamp + 1000);
+    const id = await tracker.endWalk();
+    const summary = save.getWalk(id!)!.summary!;
+    expect(summary.marksPassed).toBeGreaterThan(5);
+    expect(summary.newTiles).toBe(0);
+    expect(save.getWallet().bones).toBe(bonesAfterFirst + summary.rewards.bones);
+  });
+
+  it('does not count a drive', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000, 14);
+    await deliver(fixes);
+    vi.setSystemTime(fixes[fixes.length - 1].timestamp + 1000);
+    const id = await tracker.endWalk();
+    const summary = save.getWalk(id!)!.summary!;
+    expect(summary.countedDistanceM).toBe(0);
+    expect(summary.visits).toHaveLength(0);
+    expect(save.getMarkedTiles(0)).toHaveLength(0);
+  });
+
+  it('resumes the same walk if start is pressed again', async () => {
+    const { tracker } = await load();
+    vi.setSystemTime(new Date(2026, 11, 18, 8, 0).getTime());
+    const a = await tracker.startWalk();
+    const b = await tracker.startWalk();
+    expect(a.ok && b.ok && a.walkId === b.walkId).toBe(true);
+  });
+});

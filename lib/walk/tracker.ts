@@ -1,0 +1,190 @@
+/**
+ * Walk tracking, on the phone, with the screen off.
+ *
+ * Start: asks for location ("Always", so it keeps going in a pocket) and
+ * notification permission, saves a new active walk, and starts OS
+ * background location updates. Each batch of GPS fixes is fed through the
+ * game rules (lib/game/walkEngine) inside the background task, saved to
+ * SQLite, and buzzes when the dog passes a mark or a new tile.
+ *
+ * End: stops updates, scores the walk, and writes marks and rewards back
+ * in one transaction. The task can run headless (iOS relaunches the app
+ * in the background to deliver locations), so all state lives in SQLite,
+ * not in React.
+ *
+ * Needs a development build: background location does not work in Expo Go.
+ */
+import * as Location from 'expo-location';
+import * as TaskManager from 'expo-task-manager';
+
+import { finalizeWalk, newWalkProgress, processFix, type Fix } from '../game/walkEngine';
+import type { TileVisitKind } from '../game/marks';
+import { pickRareItems } from '../game/rareItems';
+import { localDayKey } from '../game/rewards';
+import {
+  completeWalk,
+  createWalk,
+  getActiveWalk,
+  getPrivacyCenters,
+  getTile,
+  getWallet,
+  saveWalkProgress,
+  type SavedWalk,
+} from '../storage/saveData';
+import { buzzFor, clearBuzz, prepareBuzz } from './buzz';
+
+export const WALK_LOCATION_TASK = 'territory-walk-location-task';
+
+export type StartWalkResult =
+  | { ok: true; walkId: string }
+  | { ok: false; reason: 'location-denied' | 'background-denied' | 'location-off' };
+
+/**
+ * Fixes from the OS arrive in batches and the task callback may be invoked
+ * again before the last one finished: chain them so each batch reads the
+ * progress the previous one saved.
+ */
+let queue: Promise<void> = Promise.resolve();
+
+function enqueue(job: () => Promise<void>): Promise<void> {
+  const next = queue.then(job).catch((err) => {
+    console.warn('[walk] failed to process location batch:', err);
+  });
+  queue = next;
+  return next;
+}
+
+async function ingest(locations: Location.LocationObject[]): Promise<void> {
+  const walk = getActiveWalk();
+  if (!walk) return;
+
+  const savedPrivacyCenters = getPrivacyCenters(walk.startedAt);
+  const fixes: Fix[] = locations
+    .map((loc) => ({
+      lat: loc.coords.latitude,
+      lng: loc.coords.longitude,
+      t: loc.timestamp,
+      accuracy: loc.coords.accuracy,
+    }))
+    .filter((f) => f.t >= walk.startedAt)
+    .sort((a, b) => a.t - b.t);
+
+  let progress = walk.progress;
+  const points: { lat: number; lng: number; t: number; tooFast: boolean }[] = [];
+  const kinds: TileVisitKind[] = [];
+  for (const fix of fixes) {
+    const outcome = processFix(progress, fix, getTile, savedPrivacyCenters);
+    progress = outcome.progress;
+    if (outcome.accepted) {
+      points.push({ lat: fix.lat, lng: fix.lng, t: fix.t, tooFast: outcome.tooFast });
+    }
+    for (const v of outcome.newVisits) kinds.push(v.kind);
+  }
+  if (points.length === 0) return;
+
+  saveWalkProgress(walk.id, progress, points);
+  await buzzFor(kinds);
+}
+
+type LocationTaskData = { locations: Location.LocationObject[] };
+
+TaskManager.defineTask<LocationTaskData>(WALK_LOCATION_TASK, async ({ data, error }) => {
+  if (error) {
+    console.warn('[walk] location task error:', error.message);
+    return;
+  }
+  const locations = data?.locations ?? [];
+  if (locations.length === 0) return;
+  await enqueue(() => ingest(locations));
+});
+
+function newWalkId(now: number): string {
+  return `walk-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export async function startWalk(): Promise<StartWalkResult> {
+  const existing = getActiveWalk();
+  if (existing) {
+    await ensureTracking();
+    return { ok: true, walkId: existing.id };
+  }
+
+  if (!(await Location.hasServicesEnabledAsync())) return { ok: false, reason: 'location-off' };
+  const fg = await Location.requestForegroundPermissionsAsync();
+  if (!fg.granted) return { ok: false, reason: 'location-denied' };
+  const bg = await Location.requestBackgroundPermissionsAsync();
+  if (!bg.granted) return { ok: false, reason: 'background-denied' };
+
+  await prepareBuzz();
+
+  const now = Date.now();
+  const walkId = newWalkId(now);
+  createWalk(walkId, newWalkProgress(now));
+  await ensureTracking();
+  return { ok: true, walkId };
+}
+
+/** Starts OS location updates if they aren't already running (e.g. after an app restart mid-walk). */
+export async function ensureTracking(): Promise<void> {
+  if (await Location.hasStartedLocationUpdatesAsync(WALK_LOCATION_TASK)) return;
+  await Location.startLocationUpdatesAsync(WALK_LOCATION_TASK, {
+    accuracy: Location.Accuracy.BestForNavigation,
+    distanceInterval: 5,
+    timeInterval: 3000,
+    activityType: Location.LocationActivityType.Fitness,
+    pausesUpdatesAutomatically: false,
+    showsBackgroundLocationIndicator: true,
+    foregroundService: {
+      notificationTitle: 'Walk in progress',
+      notificationBody: 'Territory is tracking your walk. Press End walk when you get home.',
+      notificationColor: '#FF7A45',
+      killServiceOnDestroy: false,
+    },
+  });
+}
+
+async function stopTracking(): Promise<void> {
+  try {
+    if (await Location.hasStartedLocationUpdatesAsync(WALK_LOCATION_TASK)) {
+      await Location.stopLocationUpdatesAsync(WALK_LOCATION_TASK);
+    }
+  } catch (err) {
+    console.warn('[walk] could not stop location updates:', err);
+  }
+}
+
+/**
+ * Ends the active walk, scores it and pays out. Returns the walk id for
+ * the recap screen, or null if no walk was active.
+ */
+export async function endWalk(): Promise<string | null> {
+  await stopTracking();
+  // Let any batch already delivered finish before scoring.
+  await queue;
+  await clearBuzz();
+
+  const walk = getActiveWalk();
+  if (!walk) return null;
+  return finishWalk(walk, Date.now());
+}
+
+function finishWalk(walk: SavedWalk, endedAt: number): string {
+  const wallet = getWallet();
+  const walkDay = localDayKey(walk.startedAt);
+  const last = walk.progress.last;
+  const end = last ? { lat: last.lat, lng: last.lng } : null;
+  const summary = finalizeWalk(walk.progress, {
+    endedAt,
+    end,
+    firstWalkToday: wallet.lastWalkDay !== walkDay,
+    rareProgress: wallet.rareProgress,
+  });
+  const rareItemIds = pickRareItems(summary.rewards.rareItems, walk.startedAt);
+  completeWalk({ walkId: walk.id, progress: walk.progress, summary, end, rareItemIds, walkDay });
+  return walk.id;
+}
+
+/** Whether a walk is in progress (e.g. the app was closed mid-walk). */
+export function hasActiveWalk(): boolean {
+  return getActiveWalk() !== null;
+}
