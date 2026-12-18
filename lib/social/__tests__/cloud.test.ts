@@ -80,17 +80,12 @@ describe('talking to the server', () => {
     expect(server.state.signInAnonymously).toBe(1);
   });
 
-  it('keeps a new photo if the answer was lost, since the card may point at it', async () => {
-    server.state.rpc.set_my_photo = () => ({ error: { message: 'Network request failed' } });
-    await expect(uploadDogPhoto('dog-1', new ArrayBuffer(4), 'dog-1/old.jpg')).rejects.toBeTruthy();
+  it('never deletes a new photo after a failed card update: the card may point at it', async () => {
+    for (const message of ['Network request failed', 'Bad Gateway', 'boom']) {
+      server.state.rpc.set_my_photo = () => ({ error: { message } });
+      await expect(uploadDogPhoto('dog-1', new ArrayBuffer(4), 'dog-1/old.jpg')).rejects.toBeTruthy();
+    }
     expect(server.state.removed).toEqual([]);
-  });
-
-  it("removes a new photo if the card couldn't be pointed at it", async () => {
-    server.state.rpc.set_my_photo = () => ({ error: { message: 'boom' } });
-    await expect(uploadDogPhoto('dog-1', new ArrayBuffer(4), 'dog-1/old.jpg')).rejects.toBeTruthy();
-    expect(server.state.removed).toEqual(server.state.uploads);
-    expect(server.state.removed).not.toContain('dog-1/old.jpg');
   });
 
   it('signs in as a guest once, so nobody has to make an account for friends', async () => {
