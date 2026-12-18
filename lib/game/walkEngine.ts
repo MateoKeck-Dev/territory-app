@@ -35,8 +35,14 @@ export type WalkProgress = {
   startedAt: number;
   /** First usable fix: the centre of this walk's start privacy zone. */
   start: LatLng | null;
-  /** Last fix that distance and speed are measured from. */
+  /** Last fix that distance is measured from (only moves once the dog has clearly moved). */
   last: Fix | null;
+  /**
+   * Last fix that speed is measured from. Unlike `last` it also moves
+   * while standing still, so a long stop doesn't dilute the speed of
+   * whatever comes next (stop at a light, then drive off).
+   */
+  speedRef: Fix | null;
   countedDistanceM: number;
   /** Distance and time covered above the speed limit, which earn nothing. */
   tooFastDistanceM: number;
@@ -52,6 +58,7 @@ export function newWalkProgress(startedAt: number): WalkProgress {
     startedAt,
     start: null,
     last: null,
+    speedRef: null,
     countedDistanceM: 0,
     tooFastDistanceM: 0,
     tooFastMs: 0,
@@ -88,28 +95,36 @@ export function processFix(
   const privacyCenters = [start, ...savedPrivacyCenters];
 
   if (!progress.last) {
-    const next: WalkProgress = { ...progress, start, last: fix };
+    const next: WalkProgress = { ...progress, start, last: fix, speedRef: fix };
     const newVisits = visitTiles(next, [tileAt(fix)], fix.t, lookup, privacyCenters);
     return { progress: next, newVisits, accepted: true, tooFast: false };
   }
 
   const last = progress.last;
-  const dt = fix.t - last.t;
-  const d = distanceMeters(last, fix);
-  // Too soon or too close to judge: hold on to `last` and wait for a
-  // fix that's clearly moved, so standing still doesn't add distance and
-  // GPS jitter over a second or two never looks like a sprint.
-  if (dt < MIN_SPEED_SAMPLE_MS || d < MIN_MOVE_M) return rejected;
+  // Progress saved before speedRef existed falls back to `last`.
+  const speedRef = progress.speedRef ?? last;
+  const speedDt = fix.t - speedRef.t;
+  // Too soon to judge speed: GPS jitter over a second or two looks like a sprint.
+  if (speedDt < MIN_SPEED_SAMPLE_MS) return rejected;
+  const tooFast = distanceMeters(speedRef, fix) / (speedDt / 1000) > MAX_SPEED_MPS;
 
-  if (d / (dt / 1000) > MAX_SPEED_MPS) {
+  const d = distanceMeters(last, fix);
+  if (tooFast) {
     const next: WalkProgress = {
       ...progress,
       start,
       last: fix,
+      speedRef: fix,
       tooFastDistanceM: progress.tooFastDistanceM + d,
-      tooFastMs: progress.tooFastMs + dt,
+      tooFastMs: progress.tooFastMs + speedDt,
     };
     return { progress: next, newVisits: [], accepted: true, tooFast: true };
+  }
+
+  // Not clearly moved yet: keep the distance anchor so standing still
+  // doesn't add distance, but slow walking still adds up across fixes.
+  if (d < MIN_MOVE_M) {
+    return { ...rejected, progress: { ...progress, start, speedRef: fix } };
   }
 
   const tiles = d <= MAX_GAP_FILL_M ? tilesBetween(tileAt(last), tileAt(fix)) : [tileAt(fix)];
@@ -117,6 +132,7 @@ export function processFix(
     ...progress,
     start,
     last: fix,
+    speedRef: fix,
     countedDistanceM: progress.countedDistanceM + d,
   };
   const newVisits = visitTiles(next, tiles, fix.t, lookup, privacyCenters);
@@ -161,19 +177,22 @@ export type WalkSummary = {
 
 export type FinalizeInput = {
   endedAt: number;
-  /** Where the walk ended (usually home): no marks near it either. */
+  /** Where the walk ended (usually home): no marks near it either. If null, the walk places no marks. */
   end: LatLng | null;
   firstWalkToday: boolean;
   rareProgress: number;
 };
 
 export function finalizeWalk(progress: WalkProgress, input: FinalizeInput): WalkSummary {
-  const visits = input.end
-    ? progress.visits.filter((v) => !isPrivateTile(v.tile, [input.end as LatLng]))
-    : progress.visits;
+  // Without a known end point we can't keep marks away from where the
+  // walk ended (usually home), so the walk places no marks at all.
+  const end = input.end;
+  const visits = end ? progress.visits.filter((v) => !isPrivateTile(v.tile, [end])) : [];
   const durationMs = Math.max(0, input.endedAt - progress.startedAt);
+  // Time spent above the speed limit doesn't count toward a qualifying walk.
+  const countedMs = Math.max(0, durationMs - progress.tooFastMs);
   const qualifies =
-    durationMs >= QUALIFYING_WALK_MS || progress.countedDistanceM >= QUALIFYING_WALK_M;
+    countedMs >= QUALIFYING_WALK_MS || progress.countedDistanceM >= QUALIFYING_WALK_M;
   const marksPassed = visits.filter((v) => v.kind === 'mark').length;
   const newTiles = visits.filter((v) => v.kind === 'new').length;
 
