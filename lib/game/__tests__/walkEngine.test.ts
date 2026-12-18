@@ -131,6 +131,26 @@ describe('walk engine', () => {
     expect(drove.visits).toHaveLength(0);
   });
 
+  it('does not let a long stop hide a drive that follows it', () => {
+    const fixes = walkEast(400);
+    const stopAt = fixes[fixes.length - 1];
+    // Stand still for 10 minutes, one fix every 10 s...
+    for (let i = 1; i <= 60; i++) fixes.push({ ...stopAt, t: stopAt.t + i * 10000, accuracy: 5 });
+    // ...then drive 1 km in a minute.
+    const driveStart = fixes[fixes.length - 1].t;
+    const from = { lat: stopAt.lat, lng: stopAt.lng };
+    for (let i = 1; i <= 6; i++) fixes.push({ ...east(from, i * 170), t: driveStart + i * 10000, accuracy: 5 });
+    const progress = run(fixes);
+    expect(progress.tooFastDistanceM).toBeGreaterThan(900);
+    expect(progress.countedDistanceM).toBeLessThan(450);
+  });
+
+  it('still counts slow walking when fixes come faster than the jitter threshold', () => {
+    // 0.8 m/s with a fix every 4 s: each step is 3.2 m, under MIN_MOVE_M.
+    const progress = run(walkEast(500, 0.8, 4));
+    expect(progress.countedDistanceM).toBeGreaterThan(450);
+  });
+
   it('ignores standing-still jitter and inaccurate fixes', () => {
     const fixes: Fix[] = [];
     for (let i = 0; i < 60; i++) {
@@ -179,6 +199,21 @@ describe('walk engine', () => {
     const summary = finalizeWalk(progress, { endedAt: T0 + 20 * 60000, end, firstWalkToday: false, rareProgress: 0 });
     expect(summary.visits.length).toBeLessThan(progress.visits.length);
     expect(summary.visits.some((v) => v.tile === tileAt(end))).toBe(false);
+  });
+
+  it('does not count time spent driving toward a qualifying walk', () => {
+    const progress = run(walkEast(3000, 13));
+    const summary = finalizeWalk(progress, { endedAt: T0 + 6 * 60000, end: east(HOME, 3000), firstWalkToday: true, rareProgress: 0 });
+    expect(summary.qualifies).toBe(false);
+    expect(summary.rewards.bones).toBe(0);
+  });
+
+  it('places no marks when the end point is unknown', () => {
+    const progress = run(walkEast(1000));
+    expect(progress.visits.length).toBeGreaterThan(0);
+    const summary = finalizeWalk(progress, { endedAt: T0 + 20 * 60000, end: null, firstWalkToday: false, rareProgress: 0 });
+    expect(summary.visits).toHaveLength(0);
+    expect(summary.tileUpdates).toHaveLength(0);
   });
 
   it('a short walk still earns the base bones', () => {
