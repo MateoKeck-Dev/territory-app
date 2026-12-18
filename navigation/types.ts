@@ -20,9 +20,8 @@ export type PlayStackParamList = {
   ComingSoon: { gameName: string; emoji: string };
 };
 
-export type ChallengesStackParamList = {
-  ChallengesMain: undefined;
-  Leaderboards: undefined;
+export type QuestsStackParamList = {
+  QuestsMain: { tab?: 'quests' | 'achievements' } | undefined;
 };
 
 export type SocialStackParamList = {
@@ -35,7 +34,7 @@ export type MainTabParamList = {
   Home: undefined;
   Play: undefined;
   Walk: undefined;
-  Challenges: undefined;
+  Quests: undefined;
   Social: undefined;
 };
 

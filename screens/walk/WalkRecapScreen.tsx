@@ -8,7 +8,7 @@ import { ProgressBar } from '../../components/ProgressBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { TerritoryMap } from '../../components/map/TerritoryMap';
 import { useDog } from '../../hooks/useDog';
-import { useActiveMarks, useWalk, useWallet } from '../../hooks/useSaveData';
+import { useActiveMarks, useWalk, useWalkQuestRewards, useWallet } from '../../hooks/useSaveData';
 import { NEW_TILES_PER_RARE_ITEM } from '../../lib/game/config';
 import { rareItemName } from '../../lib/game/rareItems';
 import type { RewardLine } from '../../lib/game/rewards';
@@ -41,6 +41,7 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog } = useDog();
   const { walk, route } = useWalk(navRoute.params.walkId);
+  const questRewards = useWalkQuestRewards(navRoute.params.walkId);
   const wallet = useWallet();
   const marks = useActiveMarks();
   const summary = walk?.summary ?? null;
@@ -126,6 +127,25 @@ export function WalkRecapScreen({ navigation, route: navRoute }: NativeStackScre
         </Card>
       )}
 
+      {questRewards.length > 0 && (
+        <Card style={{ gap: 6, borderColor: colors.success, borderWidth: 2 }}>
+          <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>
+            {questRewards.some((r) => r.kind === 'achievement') ? 'QUESTS AND ACHIEVEMENTS' : 'QUESTS'}
+          </Text>
+          {questRewards.map((r) => (
+            <View key={r.key} style={styles.questRow}>
+              <Text style={{ color: colors.text, fontSize: fontSizes.sm, flex: 1 }}>
+                {r.kind === 'achievement' ? '🏅 ' : '✓ '}
+                {r.title}
+              </Text>
+              <Text style={{ color: colors.text, fontSize: fontSizes.sm, fontWeight: fontWeights.bold }}>
+                {[r.bones ? `+${r.bones} bones` : null, ...r.rareItemIds.map((id) => rareItemName(id))].filter(Boolean).join(', ')}
+              </Text>
+            </View>
+          ))}
+        </Card>
+      )}
+
       <Card style={{ gap: 6 }}>
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs, fontWeight: fontWeights.bold }}>NEXT RARE ITEM</Text>
         <ProgressBar progress={wallet.rareProgress / NEW_TILES_PER_RARE_ITEM} />
@@ -164,5 +184,6 @@ const styles = StyleSheet.create({
   boneIcon: { width: 24, height: 24 },
   rareRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16 },
   rareItem: { alignItems: 'center', gap: 4 },
+  questRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rareImage: { width: 72, height: 72 },
 });

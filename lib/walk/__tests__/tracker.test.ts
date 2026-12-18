@@ -139,10 +139,16 @@ describe('walk tracker', () => {
     expect(marks.length).toBe(summary.visits.length);
     for (const m of marks) expect(distanceMeters(tileCenter(m.tile), HOME)).toBeGreaterThan(200);
 
+    // The walk's own bones, plus the quests and achievements it finished
+    // (the first walk always completes "Go for a walk" and "First walk").
+    const quests = save.getRewardsForWalk(walkId!);
+    expect(quests.map((q) => q.key)).toEqual(expect.arrayContaining(['walk-today:2026-12-18', 'achievement:walks-1']));
+    const questBones = quests.reduce((n, q) => n + q.bones, 0);
+    const questRare = quests.reduce((n, q) => n + q.rareItemIds.length, 0);
     const wallet = save.getWallet();
-    expect(wallet.bones).toBe(summary.rewards.bones);
-    expect(wallet.rareItemCount).toBe(summary.rewards.rareItems);
-    expect(save.getRareItems()).toHaveLength(summary.rewards.rareItems);
+    expect(wallet.bones).toBe(summary.rewards.bones + questBones);
+    expect(wallet.rareItemCount).toBe(summary.rewards.rareItems + questRare);
+    expect(save.getRareItems()).toHaveLength(summary.rewards.rareItems + questRare);
     expect(wallet.lastWalkDay).toBe('2026-12-18');
 
     // Ending twice pays nothing more.
@@ -171,7 +177,8 @@ describe('walk tracker', () => {
     const summary = save.getWalk(id!)!.summary!;
     expect(summary.marksPassed).toBeGreaterThan(5);
     expect(summary.newTiles).toBe(0);
-    expect(save.getWallet().bones).toBe(bonesAfterFirst + summary.rewards.bones);
+    const questBones = save.getRewardsForWalk(id!).reduce((n, q) => n + q.bones, 0);
+    expect(save.getWallet().bones).toBe(bonesAfterFirst + summary.rewards.bones + questBones);
   });
 
   it('does not count a drive', async () => {

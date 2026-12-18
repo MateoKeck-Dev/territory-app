@@ -5,9 +5,9 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { CenterWalkButton } from './CenterWalkButton';
-import { ChallengesStackNavigator } from './ChallengesStackNavigator';
 import { HomeStackNavigator } from './HomeStackNavigator';
 import { PlayStackNavigator } from './PlayStackNavigator';
+import { QuestsStackNavigator } from './QuestsStackNavigator';
 import { SocialStackNavigator } from './SocialStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
@@ -20,7 +20,7 @@ const TAB_ICONS: Record<keyof MainTabParamList, string> = {
   Home: '🏠',
   Play: '🎮',
   Walk: '🐾',
-  Challenges: '🏆',
+  Quests: '📜',
   Social: '👥',
 };
 
@@ -73,7 +73,7 @@ export function MainTabs() {
           },
         }}
       />
-      <Tab.Screen name="Challenges" component={ChallengesStackNavigator} options={{ tabBarLabel: 'Challenges' }} />
+      <Tab.Screen name="Quests" component={QuestsStackNavigator} options={{ tabBarLabel: 'Quests' }} />
       <Tab.Screen name="Social" component={SocialStackNavigator} options={{ tabBarLabel: 'Social' }} />
     </Tab.Navigator>
   );

@@ -25,6 +25,7 @@ import { localDayKey } from '../game/rewards';
 import {
   completeWalk,
   createWalk,
+  settleQuests,
   deleteWalk,
   getActiveWalk,
   getPrivacyCenters,
@@ -251,7 +252,14 @@ function finishWalk(walk: SavedWalk, endedAt: number): string {
     rareProgress: wallet.rareProgress,
   });
   const rareItemIds = pickRareItems(summary.rewards.rareItems, walk.startedAt);
-  completeWalk({ walkId: walk.id, progress: walk.progress, summary, end, rareItemIds, walkDay });
+  if (completeWalk({ walkId: walk.id, progress: walk.progress, summary, end, rareItemIds, walkDay })) {
+    // Quests and achievements this walk finished, paid now so the recap shows them.
+    try {
+      settleQuests(endedAt, walk.id);
+    } catch (err) {
+      console.warn('[walk] could not settle quests:', err);
+    }
+  }
   return walk.id;
 }
 

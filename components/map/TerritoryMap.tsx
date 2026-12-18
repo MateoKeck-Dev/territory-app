@@ -57,16 +57,22 @@ type Props = {
   followUser?: boolean;
   /** Pass the time the marks should be drawn at (defaults to now). */
   now?: number;
+  /** This week's star-tile quest: somewhere specific to go. */
+  targetTile?: TileId | null;
   style?: StyleProp<ViewStyle>;
 };
 
-export function TerritoryMap({ marks, route, visits, followUser = false, now, style }: Props) {
+export function TerritoryMap({ marks, route, visits, followUser = false, now, targetTile, style }: Props) {
   const { colors, fontSizes } = useTheme();
   const [grid, setGrid] = useState<Polygons>({ type: 'FeatureCollection', features: [] });
 
   const drawnAt = now ?? Date.now();
   const markShapes = useMemo(() => marksGeoJSON(marks, drawnAt), [marks, drawnAt]);
   const visitShapes = useMemo(() => (visits ? visitsGeoJSON(visits) : null), [visits]);
+  const targetShape = useMemo(
+    () => (targetTile ? visitsGeoJSON([{ tile: targetTile, kind: 'new' }]) : null),
+    [targetTile],
+  );
   const routeShape = useMemo(() => (route ? routeGeoJSON(route) : null), [route]);
   const routeBounds = useMemo(() => (route ? boundsOf(route) : null), [route]);
 
@@ -169,6 +175,24 @@ export function TerritoryMap({ marks, route, visits, followUser = false, now, st
                 iconImage: 'mark-paw',
                 iconSize: ['interpolate', ['linear'], ['zoom'], 14, 0.12, 18, 0.3],
                 iconOpacity: ['max', 0.25, ['get', 'strength']],
+                iconAllowOverlap: true,
+              }}
+            />
+          </ShapeSource>
+        </>
+      )}
+
+      {targetShape && (
+        <>
+          <ShapeSource id="target-tile" shape={targetShape.tiles}>
+            <FillLayer id="target-tile-fill" style={{ fillColor: mapPalette.newTile, fillOpacity: 0.55, fillOutlineColor: mapPalette.markOutline }} />
+          </ShapeSource>
+          <ShapeSource id="target-icon" shape={targetShape.icons}>
+            <SymbolLayer
+              id="target-icon-symbol"
+              style={{
+                iconImage: 'new-tile-star',
+                iconSize: ['interpolate', ['linear'], ['zoom'], 12, 0.25, 18, 0.5],
                 iconAllowOverlap: true,
               }}
             />

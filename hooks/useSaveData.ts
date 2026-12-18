@@ -5,6 +5,8 @@ import { MARK_LIFETIME_MS } from '../lib/game/config';
 import {
   getActiveWalk,
   getDen,
+  getQuestBoard,
+  getRewardsForWalk,
   getWardrobe,
   getMarkedTiles,
   getRareItems,
@@ -14,6 +16,8 @@ import {
   getWallet,
   subscribeToSaveData,
   type Den,
+  type PaidReward,
+  type QuestBoard,
   type RareItemRow,
   type Wardrobe,
   type RoutePoint,
@@ -58,6 +62,19 @@ export function useDen(): Den {
 /** Outfits the dog owns and what it's wearing. */
 export function useWardrobe(): Wardrobe {
   return useSaveDataQuery(getWardrobe);
+}
+
+const readQuestBoard = () => getQuestBoard();
+
+/** Quest progress and achievements, worked out from saved walks. */
+export function useQuestBoard(): QuestBoard {
+  return useSaveDataQuery(readQuestBoard);
+}
+
+/** Quests and achievements a walk finished (for its recap). */
+export function useWalkQuestRewards(walkId: string): PaidReward[] {
+  const read = useCallback(() => getRewardsForWalk(walkId), [walkId]);
+  return useSaveDataQuery(read);
 }
 
 export function useRareItems(): RareItemRow[] {
