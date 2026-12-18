@@ -167,6 +167,16 @@ export function createWalk(id: string, progress: WalkProgress): void {
 }
 
 /** Saves a walk's progress and the fixes that produced it, atomically. */
+/** Removes a walk that never got going (tracking failed to start). */
+export function deleteWalk(id: string): void {
+  const d = database();
+  d.withTransactionSync(() => {
+    d.runSync("DELETE FROM walks WHERE id = ? AND status = 'active'", id);
+    d.runSync('DELETE FROM walk_points WHERE walk_id = ? AND NOT EXISTS (SELECT 1 FROM walks WHERE id = ?)', id, id);
+  });
+  notify();
+}
+
 export function saveWalkProgress(
   id: string,
   progress: WalkProgress,

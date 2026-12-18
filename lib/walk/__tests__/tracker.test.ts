@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   started: false,
   buzzes: [] as string[][],
   autoEnded: 0,
+  startOptions: null as null | Record<string, unknown>,
+  failStart: false,
 }));
 
 vi.mock('expo-sqlite', async () => {
@@ -59,8 +61,12 @@ vi.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: async () => ({ granted: true }),
   requestBackgroundPermissionsAsync: async () => ({ granted: true }),
   hasStartedLocationUpdatesAsync: async () => h.started,
-  startLocationUpdatesAsync: async () => {
+  startLocationUpdatesAsync: async (_task: string, options: Record<string, unknown>) => {
+    // Let overlapping starts interleave, as permission prompts would.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (h.failStart) throw new Error('foreground service not allowed');
     h.started = true;
+    h.startOptions = options;
   },
   stopLocationUpdatesAsync: async () => {
     h.started = false;
@@ -112,6 +118,8 @@ describe('walk tracker', () => {
     h.started = false;
     h.buzzes = [];
     h.autoEnded = 0;
+    h.startOptions = null;
+    h.failStart = false;
     vi.useFakeTimers({ toFake: ['Date'] });
   });
 
@@ -271,5 +279,30 @@ describe('walk tracker', () => {
     const a = await tracker.startWalk();
     const b = await tracker.startWalk();
     expect(a.ok && b.ok && a.walkId === b.walkId).toBe(true);
+  });
+
+  it('a double tap on start makes one walk, not two', async () => {
+    const { tracker, save } = await load();
+    const [a, b] = await Promise.all([tracker.startWalk(), tracker.startWalk()]);
+    expect(a).toEqual(b);
+    // With two walks started, ending one would bring the other back.
+    await tracker.endWalk();
+    expect(save.getActiveWalk()).toBeNull();
+  });
+
+  it('if tracking fails to start, no walk is left running', async () => {
+    const { tracker, save } = await load();
+    h.failStart = true;
+    await expect(tracker.startWalk()).rejects.toThrow('foreground service');
+    expect(save.getActiveWalk()).toBeNull();
+    h.failStart = false;
+    const res = await tracker.startWalk();
+    expect(res.ok).toBe(true);
+  });
+
+  it('asks for fixes with no movement filter, so standing still keeps the speed check fresh', async () => {
+    const { tracker } = await load();
+    await tracker.startWalk();
+    expect(h.startOptions).toMatchObject({ distanceInterval: 0 });
   });
 });
