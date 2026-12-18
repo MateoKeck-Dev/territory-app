@@ -80,7 +80,10 @@ async function ingest(locations: Location.LocationObject[]): Promise<void> {
     }
     for (const v of outcome.newVisits) kinds.push(v.kind);
   }
-  if (points.length === 0) return;
+  // Save even when no fix was accepted: standing still still moves the
+  // speed reference, and losing that between batches would let a long
+  // stop dilute the speed of a drive that follows it.
+  if (progress === walk.progress) return;
 
   saveWalkProgress(walk.id, progress, points);
   await buzzFor(kinds);
