@@ -58,6 +58,9 @@ function enqueue(job: () => Promise<void>): Promise<void> {
   return next;
 }
 
+/** A gap this long between good fixes, filled with poor ones, restarts the stillness clock. */
+const POOR_GPS_GAP_MS = 2 * 60 * 1000;
+
 async function ingest(locations: Location.LocationObject[]): Promise<void> {
   const walk = getActiveWalk();
   if (!walk) {
@@ -90,7 +93,14 @@ async function ingest(locations: Location.LocationObject[]): Promise<void> {
       break;
     }
     const outcome = processFix(progress, fix, getTile, savedPrivacyCenters, getFriendMarksAt);
+    const prevRef = progress.speedRef;
+    const prevSeen = progress.lastSeenAt ?? 0;
     progress = { ...outcome.progress, lastSeenAt: fix.t };
+    // Good GPS is back after a long stretch of poor fixes: the dog may have
+    // walked a loop in the meantime, so stillness is only counted from here.
+    if (prevRef && progress.speedRef !== prevRef && prevSeen > prevRef.t && fix.t - prevRef.t >= POOR_GPS_GAP_MS) {
+      progress = { ...progress, stillFrom: fix.t };
+    }
     if (outcome.accepted) {
       points.push({ lat: fix.lat, lng: fix.lng, t: fix.t, tooFast: outcome.tooFast });
     }
@@ -125,7 +135,8 @@ function lastMovedAt(startedAt: number, progress: WalkProgress): number {
  */
 function isStale(startedAt: number, progress: WalkProgress, now: number): boolean {
   const movedAt = lastMovedAt(startedAt, progress);
-  const stillFor = (progress.speedRef?.t ?? movedAt) - movedAt;
+  const stillSince = Math.max(movedAt, progress.stillFrom ?? 0);
+  const stillFor = (progress.speedRef?.t ?? movedAt) - stillSince;
   const quietFor = now - Math.max(movedAt, progress.lastSeenAt ?? 0, progress.speedRef?.t ?? 0);
   return stillFor >= AUTO_END_AFTER_STILL_MS || quietFor >= AUTO_END_AFTER_STILL_MS;
 }
@@ -279,11 +290,17 @@ export async function stopStrayTracking(): Promise<void> {
  * the recap screen, or null if no walk was active.
  */
 export async function endWalk(): Promise<string | null> {
-  await stopTracking();
-  // Run in the queue, after any batch already delivered, so End and an
-  // automatic end can never settle the same walk at the same time.
+  // The walk the walker meant to end. Stopping and settling both run in the
+  // queue, after any batch already delivered, so End and an automatic end
+  // never settle the same walk twice, and a late stop can't touch a walk
+  // started after this one ended.
+  const target = getActiveWalk()?.id ?? null;
   let result: { id: string | null } | { error: unknown } = { id: null };
   await enqueue(async () => {
+    const active = getActiveWalk()?.id ?? null;
+    if (active !== target) return; // already ended (and maybe a new one started)
+    await stopTracking();
+    if (!target) return;
     try {
       result = { id: await settleEnd() };
     } catch (error) {
