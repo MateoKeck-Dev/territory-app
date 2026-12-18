@@ -29,9 +29,9 @@ import type { TileState } from '../lib/game/marks';
 import type { FriendCard } from '../lib/social/friendCards';
 
 /**
- * Re-reads `read` whenever save data changes, and whenever the app comes
+ * Re-reads `read` whenever save data changes, whenever the app comes
  * back to the foreground (the background walk task writes while no
- * screen is listening).
+ * screen is listening), and just after local midnight.
  */
 function useSaveDataQuery<T>(read: () => T): T {
   const [value, setValue] = useState<T>(read);
@@ -43,9 +43,21 @@ function useSaveDataQuery<T>(read: () => T): T {
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
+    // Today's quests turn over at midnight, even with the app left open.
+    let midnight: ReturnType<typeof setTimeout>;
+    const scheduleMidnight = () => {
+      const next = new Date();
+      next.setHours(24, 0, 1, 0);
+      midnight = setTimeout(() => {
+        refresh();
+        scheduleMidnight();
+      }, next.getTime() - Date.now());
+    };
+    scheduleMidnight();
     return () => {
       unsubscribe();
       appState.remove();
+      clearTimeout(midnight);
     };
   }, [refresh]);
 

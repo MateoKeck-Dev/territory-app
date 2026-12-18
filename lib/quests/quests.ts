@@ -85,14 +85,6 @@ const DAILY_POOL: QuestDef[] = [
     measure: (w) => sum(w, (x) => x.sniffs),
   },
   {
-    id: 'distance-today',
-    period: 'day',
-    title: 'Walk 1 km today, over as many walks as you like',
-    goal: 1000,
-    reward: { bones: 15 },
-    measure: (w) => Math.round(sum(w, (x) => x.distanceM)),
-  },
-  {
     id: 'two-walks',
     period: 'day',
     title: 'Two walks today',
@@ -267,6 +259,8 @@ export type AchievementDef = {
   measure: (l: Lifetime) => number;
   /** How to show progress, e.g. "3.2 of 10 km". */
   unit?: 'km';
+  /** Only listed once the dog has a friend (or has already sniffed). */
+  needsFriends?: boolean;
 };
 
 const walksBadge = (n: number, reward: Reward): AchievementDef => ({
@@ -302,15 +296,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'tiles-250', title: 'Explorer', description: 'Visit 250 tiles.', goal: 250, reward: { rare: 1 }, measure: (l) => l.tilesVisited },
   { id: 'tiles-1000', title: 'Cartographer', description: 'Visit 1,000 tiles.', goal: 1000, reward: { rare: 1 }, measure: (l) => l.tilesVisited },
   { id: 'detours-10', title: 'Detour dog', description: 'Take 10 walks with a detour into a new tile.', goal: 10, reward: { bones: 40 }, measure: (l) => l.detourWalks },
-  { id: 'sniffs-1', title: 'Hello, friend', description: "Sniff a friend's mark.", goal: 1, reward: { bones: 20 }, measure: (l) => l.sniffs },
-  { id: 'sniffs-25', title: 'Social sniffer', description: "Sniff 25 friends' marks.", goal: 25, reward: { rare: 1 }, measure: (l) => l.sniffs },
+  { id: 'sniffs-1', title: 'Hello, friend', description: "Sniff a friend's mark.", goal: 1, reward: { bones: 20 }, needsFriends: true, measure: (l) => l.sniffs },
+  { id: 'sniffs-25', title: 'Social sniffer', description: "Sniff 25 friends' marks.", goal: 25, reward: { rare: 1 }, needsFriends: true, measure: (l) => l.sniffs },
   { id: 'decorator', title: 'Interior decorator', description: 'Have 10 things placed in your den.', goal: 10, reward: { bones: 30 }, measure: (l) => l.denItemsPlaced },
 ];
 
 export type AchievementState = { achievement: AchievementDef; progress: number; done: boolean };
 
-export function achievementStates(l: Lifetime): AchievementState[] {
-  return ACHIEVEMENTS.map((a) => {
+export function achievementStates(l: Lifetime, opts: { hasFriends: boolean } = { hasFriends: true }): AchievementState[] {
+  const shown = ACHIEVEMENTS.filter((a) => !a.needsFriends || opts.hasFriends || a.measure(l) > 0);
+  return shown.map((a) => {
     const progress = Math.min(a.goal, a.measure(l));
     return { achievement: a, progress, done: progress >= a.goal };
   });

@@ -62,11 +62,15 @@ describe('quests', () => {
     expect(states.find((s) => s.quest.id === 'three-days-week')?.done).toBe(true);
   });
 
-  it('two short walks add up for the distance quest', () => {
-    const now = at(2026, 12, 18, 20);
-    const q = ALL_QUESTS.find((x) => x.id === 'distance-today')!;
-    const walks = [walk(now - 3600000, { distanceM: 450 }), walk(now, { distanceM: 600 })];
-    expect(q.measure(walks, { targetTile: null })).toBeGreaterThanOrEqual(q.goal);
+  it('keeps distance out of the daily quests (it is for lifetime badges)', () => {
+    expect(ALL_QUESTS.filter((x) => x.period === 'day').map((x) => x.id)).not.toContain('distance-today');
+  });
+
+  it('lists sniff badges only once the dog has a friend', () => {
+    const life = { walks: 0, distanceM: 0, walkDays: 0, tilesVisited: 0, detourWalks: 0, sniffs: 0, denItemsPlaced: 0 };
+    const ids = (hasFriends: boolean) => achievementStates(life, { hasFriends }).map((a) => a.achievement.id);
+    expect(ids(false)).not.toContain('sniffs-1');
+    expect(ids(true)).toContain('sniffs-1');
   });
 
   it('the star tile quest is done only by walking through that tile', () => {

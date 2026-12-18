@@ -197,6 +197,57 @@ describe('quests and achievements on the phone', () => {
     expect(save.settleQuests(tomorrow, 'w2').map((p) => p.key)).toContain('walk-today:2026-12-19');
   });
 
+  it('picks the star tile again if a walk later ends next to it', async () => {
+    const { tileAt, tileCenter } = await import('../../game/tiles');
+    const { distanceMeters } = await import('../../game/geo');
+    const now = new Date(2026, 11, 16, 10).getTime();
+    const home = { lat: 51.51, lng: -0.12 };
+    const progress = { startedAt: now - 1_200_000 } as never;
+    save.createWalk('w1', progress);
+    save.completeWalk({
+      walkId: 'w1',
+      progress,
+      summary: { endedAt: now, qualifies: true, countedDistanceM: 0, marksPassed: 0, newTiles: 0, visits: [], tileUpdates: [{ tile: tileAt(home), lastVisitedAt: now, markedAt: now }], rewards: { bones: 0, rareProgressAfter: 0 } } as never,
+      end: null,
+      rareItemIds: [],
+      walkDay: '2026-12-16',
+    });
+    const first = save.getQuestBoard(now).targetTile!;
+    expect(first).toBeTruthy();
+    expect(save.getQuestBoard(now + 1000).targetTile).toBe(first);
+
+    const later = now + 3_600_000;
+    const p2 = { startedAt: later - 1_200_000 } as never;
+    save.createWalk('w2', p2);
+    save.completeWalk({
+      walkId: 'w2',
+      progress: p2,
+      summary: { endedAt: later, qualifies: true, countedDistanceM: 0, marksPassed: 0, newTiles: 0, visits: [], tileUpdates: [], rewards: { bones: 0, rareProgressAfter: 0 } } as never,
+      end: tileCenter(first),
+      rareItemIds: [],
+      walkDay: '2026-12-16',
+    });
+    const next = save.getQuestBoard(later).targetTile;
+    expect(next).not.toBe(first);
+    if (next) expect(distanceMeters(tileCenter(next), tileCenter(first))).toBeGreaterThan(200);
+  });
+
+  it('an earned badge stays earned after a den item is put away', async () => {
+    const { freeSpots } = await import('../../den/grid');
+    const now = new Date(2026, 11, 18, 10).getTime();
+    earn(save, 1000, []);
+    while (save.getDen().placements.length < 10) {
+      expect(save.buyItem('potted-plant').ok).toBe(true);
+      const [item] = save.getDen().unplaced;
+      const [spot] = freeSpots(save.getDen().placements, item.itemId);
+      expect(save.placeItem(item.instanceKey, spot.x, spot.y)).toBe(true);
+    }
+    expect(save.settleQuests(now, null).map((p) => p.key)).toContain('achievement:decorator');
+    save.removeFromDen(save.getDen().placements[0].instanceKey);
+    const badge = save.getQuestBoard(now).achievements.find((a) => a.achievement.id === 'decorator')!;
+    expect(badge).toMatchObject({ done: true, progress: 10, earnedAt: now });
+  });
+
   it('a rare-item achievement adds a rare find', () => {
     const now = new Date(2026, 11, 18, 10).getTime();
     for (let i = 0; i < 50; i++) doneWalk(`w${i}`, now - i * 3_600_000);
