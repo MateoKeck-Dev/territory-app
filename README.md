@@ -87,7 +87,8 @@ npx uri-scheme open territoryapp://friend/ABCD2345 --ios
   - two phones becoming friends and sniffing each other.
 - **Apply migration 005 and turn on anonymous sign-ins** in the real Supabase project (above). Then retire the old public tables listed in territory-api's TODO. `territory_claims` is readable by everyone and the old schema stores full routes and `profiles.first_name`. That goes against the privacy rules.
 - **Universal links** (`https://…/friend/CODE`), so a shared link opens the app or the store page for people who don't have the app yet. Today's `territoryapp://` links only work with the app installed.
-- **Account recovery.** "Add an email" exists in onboarding only. A settings screen to add one later, and to sign in on a new phone, is needed so a guest doesn't lose their dog.
+- **Account recovery.** A guest can add an email during onboarding or later from the dog's profile ("Keep … safe with an email"). Signing in on a new phone is still missing, and a guest who never added an email loses their dog with the phone.
+- **Tidy unused photos on the server.** If deleting an old photo fails after the card has moved to a new one, the old file stays in the `dog-photos` bucket (nobody else can read it). A scheduled server job should delete files no card points at.
 - **Refuse newer saves.** Once there is more than one released version, the app should refuse to open a save written by a newer version (a higher `user_version` than it knows), rather than misread it. Today it opens any save.
 - **Real art.** Replace the placeholder PNGs (same file names) with the GPT Image art from the *Territory art prompt* doc.
 - **The Play tab** is still mock mini-games from before phase 1. Remove it or build it.
