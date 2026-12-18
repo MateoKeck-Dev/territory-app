@@ -9,7 +9,8 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import { DenScene } from '../../components/den/DenScene';
 import { TerritoryMap } from '../../components/map/TerritoryMap';
 import { WalletBadge } from '../../components/WalletBadge';
-import { useActiveMarks, useDen, useQuestBoard, useWardrobe } from '../../hooks/useSaveData';
+import { useActiveMarks, useDen, useFriendMarks, useQuestBoard, useWardrobe, useWasSniffedNews } from '../../hooks/useSaveData';
+import { markSniffNewsSeen } from '../../lib/storage/saveData';
 import { useDog } from '../../hooks/useDog';
 import { useOnboarding } from '../../hooks/useOnboarding';
 import { APP_NAME, useTheme } from '../../lib/theme';
@@ -23,6 +24,8 @@ export function HomeScreen({
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog } = useDog();
   const marks = useActiveMarks();
+  const friendMarks = useFriendMarks();
+  const sniffNews = useWasSniffedNews();
   const den = useDen();
   const { equipped } = useWardrobe();
   const { width } = useWindowDimensions();
@@ -44,9 +47,20 @@ export function HomeScreen({
         <Text style={{ color: '#FFFFFF', fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>
           {justOnboarded
             ? `🐕 Take ${dog.name} on their first walk!`
-            : `🐕 ${dog.name} is restless — time for a walk?`}
+            : `🐕 ${dog.name} is ready when you are. Any walk counts!`}
         </Text>
       </Card>
+
+      {sniffNews.length > 0 && (
+        <Card style={{ gap: 8 }}>
+          {sniffNews.map((n) => (
+            <Text key={n.id} style={{ color: colors.text, fontSize: fontSizes.sm }}>
+              🐽 {n.dogName} sniffed {dog.name}'s marks{n.sniffs > 1 ? ` ${n.sniffs} times` : ''}! +{n.bones} bones
+            </Text>
+          ))}
+          <Button label="Nice!" variant="secondary" onPress={markSniffNewsSeen} />
+        </Card>
+      )}
 
       <Pressable
         onPress={() => navigation.navigate('Territory')}
@@ -55,7 +69,7 @@ export function HomeScreen({
         style={[styles.mapCard, { borderRadius: radii.xl, borderColor: colors.border }]}
       >
         <View pointerEvents="none" style={styles.mapPreview}>
-          <TerritoryMap marks={marks} />
+          <TerritoryMap marks={marks} friendMarks={friendMarks} />
         </View>
         <View style={[styles.mapLabel, { backgroundColor: colors.surface, borderRadius: radii.md }]}>
           <Text style={{ color: colors.text, fontSize: fontSizes.sm, fontWeight: fontWeights.bold }}>
