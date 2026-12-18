@@ -26,6 +26,7 @@ export function WalkActiveScreen({
   const walk = useActiveWalk();
   const [ending, setEnding] = useState(false);
   const [trackingLost, setTrackingLost] = useState(false);
+  const [trackingConfirmed, setTrackingConfirmed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   useTicker(1000);
 
@@ -36,6 +37,7 @@ export function WalkActiveScreen({
     try {
       await ensureTracking();
       setTrackingLost(false);
+      setTrackingConfirmed(true);
     } catch (err) {
       console.warn('[walk] could not resume tracking:', err);
       setTrackingLost(true);
@@ -103,7 +105,9 @@ export function WalkActiveScreen({
         </>
       ) : (
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm, textAlign: 'center' }}>
-          Walking with {dog.name}. Pop your phone in your pocket.
+          {trackingConfirmed
+            ? `Walking with ${dog.name}. Pop your phone in your pocket.`
+            : `Getting ${dog.name}'s walk going…`}
         </Text>
       )}
 
