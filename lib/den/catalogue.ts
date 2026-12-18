@@ -120,6 +120,10 @@ export function catalogueItem(id: string): CatalogueItem | undefined {
   return byId.get(id);
 }
 
+export function itemName(id: string): string {
+  return byId.get(id)?.name ?? id;
+}
+
 export function isRareFind(id: string): boolean {
   return id in RARE_FINDS;
 }

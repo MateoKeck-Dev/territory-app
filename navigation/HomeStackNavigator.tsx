@@ -5,8 +5,8 @@ import { DenScreen } from '../screens/den/DenScreen';
 import { DogProfileScreen } from '../screens/home/DogProfileScreen';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { TerritoryMapScreen } from '../screens/map/TerritoryMapScreen';
-import { InventoryScreen } from '../screens/inventory/InventoryScreen';
-import { ShopScreen } from '../screens/shop/ShopScreen';
+import { StoreScreen } from '../screens/store/StoreScreen';
+import { WardrobeScreen } from '../screens/store/WardrobeScreen';
 import type { HomeStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<HomeStackParamList>();
@@ -18,8 +18,8 @@ export function HomeStackNavigator() {
       <Stack.Screen name="Territory" component={TerritoryMapScreen} options={{ headerShown: true, title: 'Your territory' }} />
       <Stack.Screen name="Den" component={DenScreen} options={{ headerShown: true, title: 'Den' }} />
       <Stack.Screen name="DogProfile" component={DogProfileScreen} options={{ headerShown: true, title: 'Dog profile' }} />
-      <Stack.Screen name="Inventory" component={InventoryScreen} options={{ headerShown: true, title: 'Inventory' }} />
-      <Stack.Screen name="Shop" component={ShopScreen} options={{ headerShown: true, title: 'Shop' }} />
+      <Stack.Screen name="Store" component={StoreScreen} options={{ headerShown: true, title: 'Store' }} />
+      <Stack.Screen name="Wardrobe" component={WardrobeScreen} options={{ headerShown: true, title: 'Wardrobe' }} />
     </Stack.Navigator>
   );
 }

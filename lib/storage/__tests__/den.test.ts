@@ -129,4 +129,12 @@ describe('den, store and outfits on the phone', () => {
     expect(save.getWardrobe().owned).toContain('astronaut-suit');
     expect(save.getWallet().bones).toBe(0);
   });
+
+  it('the welcome outfit is given once and worn', () => {
+    save.grantWelcomeOutfit('blue-bandana');
+    save.grantWelcomeOutfit('blue-bandana');
+    expect(save.getWardrobe()).toEqual({ owned: ['blue-bandana'], equipped: { neck: 'blue-bandana' } });
+    // Already-owned: the store won't sell it again.
+    expect(save.previewPurchase('blue-bandana')).toMatchObject({ ok: false, reason: 'already-owned' });
+  });
 });

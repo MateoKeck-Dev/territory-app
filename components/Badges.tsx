@@ -24,29 +24,6 @@ export function RarityBadge({ rarity }: { rarity: Rarity }) {
   );
 }
 
-export function CoinBadge({ coins }: { coins: number }) {
-  const { colors, radii, spacing, fontSizes, fontWeights } = useTheme();
-  return (
-    <View
-      style={[
-        styles.badge,
-        {
-          backgroundColor: colors.surfaceAlt,
-          borderRadius: radii.pill,
-          paddingHorizontal: spacing.md,
-          paddingVertical: spacing.xs,
-          gap: 6,
-        },
-      ]}
-    >
-      <Text style={{ fontSize: fontSizes.sm }}>🪙</Text>
-      <Text style={{ color: colors.coin, fontSize: fontSizes.md, fontWeight: fontWeights.bold }}>
-        {coins}
-      </Text>
-    </View>
-  );
-}
-
 export function PeriodBadge({ period }: { period: 'daily' | 'weekly' }) {
   const { colors, radii, spacing, fontSizes, fontWeights } = useTheme();
   return (

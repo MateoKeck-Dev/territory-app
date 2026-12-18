@@ -11,10 +11,10 @@ export type OnboardingStackParamList = {
 export type HomeStackParamList = {
   HomeMain: undefined;
   Territory: undefined;
-  Den: undefined;
+  Den: { decorate?: boolean } | undefined;
   DogProfile: undefined;
-  Inventory: undefined;
-  Shop: undefined;
+  Store: { tab?: 'den' | 'outfits' } | undefined;
+  Wardrobe: undefined;
 };
 
 export type PlayStackParamList = {

@@ -1,26 +1,26 @@
 import React, { useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 
 import { Button } from './Button';
 import { RarityBadge } from './Badges';
 import { ScreenContainer } from './ScreenContainer';
-import { rarityLabel, useTheme } from '../lib/theme';
-import type { InventoryItem } from '../mocks/items';
+import { rarityLabel, useTheme, type Rarity } from '../lib/theme';
+
+/** Something to unwrap: its picture (or an emoji) and how rare it is. */
+export type Drop = { id: string; name: string; rarity: Rarity; image?: ImageSourcePropType; emoji?: string };
 
 const SPARKLE_RARITIES = new Set(['rare', 'seasonal']);
 
 /**
  * The present-opening moment: tap to reveal each drop one at a time, with
  * a scale/spring bounce and an extra sparkle burst for rare/seasonal
- * finds. Shared by the walk flow's DropRevealScreen and onboarding's
- * WelcomeGiftScreen — same reveal, different footer once the last item is
- * open (walk: Go home/View inventory; onboarding: Continue).
+ * finds. Used by onboarding's WelcomeGiftScreen.
  */
 export function DropRevealSequence({
   drops,
   footer,
 }: {
-  drops: InventoryItem[];
+  drops: Drop[];
   footer: React.ReactNode;
 }) {
   const { colors, fontSizes, fontWeights } = useTheme();
@@ -91,7 +91,11 @@ export function DropRevealSequence({
 
         {revealed ? (
           <Animated.View style={{ transform: [{ scale }] }}>
-            <Text style={styles.emoji}>{current.emoji}</Text>
+            {current.image ? (
+              <Image source={current.image} style={styles.image} resizeMode="contain" />
+            ) : (
+              <Text style={styles.emoji}>{current.emoji ?? '🎁'}</Text>
+            )}
           </Animated.View>
         ) : (
           <Text style={styles.emoji}>🎁</Text>
@@ -124,6 +128,7 @@ export function DropRevealSequence({
 const styles = StyleSheet.create({
   presentArea: { alignItems: 'center', gap: 8, minHeight: 220, justifyContent: 'center' },
   emoji: { fontSize: 88 },
+  image: { width: 140, height: 140 },
   sparkle: { position: 'absolute', top: -10, fontSize: 56 },
   footer: { gap: 10, alignItems: 'center' },
 });

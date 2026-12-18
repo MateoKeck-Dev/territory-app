@@ -645,6 +645,22 @@ export function buyItem(
   return result;
 }
 
+/**
+ * The welcome gift from onboarding: an outfit the dog owns and wears from
+ * the start. Safe to call again; it is only given once.
+ */
+export function grantWelcomeOutfit(itemId: string): void {
+  const d = database();
+  const item = outfitItem(itemId);
+  if (!item) return;
+  d.withTransactionSync(() => {
+    if (ownedOutfitIds(d).includes(itemId)) return;
+    d.runSync("INSERT INTO owned_items (item_id, source, acquired_at) VALUES (?, 'starter', ?)", itemId, Date.now());
+    d.runSync('INSERT OR IGNORE INTO outfit_slots (slot, item_id) VALUES (?, ?)', item.slot, itemId);
+  });
+  notify();
+}
+
 /** Whether two plans charge the same bones and trade in the very same finds. */
 function samePrice(a: PurchasePlan, b: PurchasePlan): boolean {
   if (!a.ok || !b.ok) return false;

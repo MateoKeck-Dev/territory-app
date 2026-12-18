@@ -98,7 +98,11 @@ export function HomeScreen({
         <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>Tap to visit {dog.name}'s den</Text>
       </Pressable>
 
-      <Button label={`${dog.name}'s profile`} variant="secondary" onPress={() => navigation.navigate('DogProfile')} />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Button label="Store" variant="secondary" onPress={() => navigation.navigate('Store')} style={{ flex: 1 }} />
+        <Button label="Wardrobe" variant="secondary" onPress={() => navigation.navigate('Wardrobe')} style={{ flex: 1 }} />
+        <Button label="Profile" variant="secondary" onPress={() => navigation.navigate('DogProfile')} style={{ flex: 1 }} />
+      </View>
     </ScreenContainer>
   );
 }
