@@ -251,6 +251,42 @@ describe('walk tracker', () => {
     expect(tracker.hasActiveWalk()).toBe(false);
   });
 
+  it('does not end a walk just because GPS was poor for a long time', async () => {
+    const { tracker } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    const last = fixes[fixes.length - 1];
+    // 50 minutes of fixes too inaccurate to use, as under tall buildings.
+    const poor: LocationObject[] = [];
+    for (let i = 1; i <= 50; i++) {
+      poor.push({ ...last, coords: { ...last.coords, accuracy: 500 }, timestamp: last.timestamp + i * 60000 });
+    }
+    await deliver(poor);
+    expect(tracker.hasActiveWalk()).toBe(true);
+    expect(h.autoEnded).toBe(0);
+  });
+
+  it('ends at the stop even if the same batch then carries on moving', async () => {
+    const { tracker, save } = await load();
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    const home = fixes[fixes.length - 1];
+    const batch: LocationObject[] = [];
+    for (let i = 1; i <= 50; i++) batch.push({ ...home, timestamp: home.timestamp + i * 60000 });
+    // ...and the next morning's walk arrives in the same batch.
+    for (const f of outAndBack(home.timestamp + 20 * 3600000)) batch.push(f);
+    await h.task!({ data: { locations: batch } });
+    expect(tracker.hasActiveWalk()).toBe(false);
+    expect(save.getRecentWalks(5)[0].endedAt).toBe(home.timestamp);
+    expect(h.autoEnded).toBe(1);
+  });
+
   it('resumes the same walk if start is pressed again', async () => {
     const { tracker } = await load();
     vi.setSystemTime(new Date(2026, 11, 18, 8, 0).getTime());
