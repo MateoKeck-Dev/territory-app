@@ -5,6 +5,8 @@ import { MARK_LIFETIME_MS } from '../lib/game/config';
 import {
   getActiveWalk,
   getDen,
+  getQuestBoard,
+  getRewardsForWalk,
   getWardrobe,
   getMarkedTiles,
   getRareItems,
@@ -14,6 +16,8 @@ import {
   getWallet,
   subscribeToSaveData,
   type Den,
+  type PaidReward,
+  type QuestBoard,
   type RareItemRow,
   type Wardrobe,
   type RoutePoint,
@@ -23,9 +27,9 @@ import {
 import type { TileState } from '../lib/game/marks';
 
 /**
- * Re-reads `read` whenever save data changes, and whenever the app comes
+ * Re-reads `read` whenever save data changes, whenever the app comes
  * back to the foreground (the background walk task writes while no
- * screen is listening).
+ * screen is listening), and just after local midnight.
  */
 function useSaveDataQuery<T>(read: () => T): T {
   const [value, setValue] = useState<T>(read);
@@ -37,9 +41,21 @@ function useSaveDataQuery<T>(read: () => T): T {
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
+    // Today's quests turn over at midnight, even with the app left open.
+    let midnight: ReturnType<typeof setTimeout>;
+    const scheduleMidnight = () => {
+      const next = new Date();
+      next.setHours(24, 0, 1, 0);
+      midnight = setTimeout(() => {
+        refresh();
+        scheduleMidnight();
+      }, next.getTime() - Date.now());
+    };
+    scheduleMidnight();
     return () => {
       unsubscribe();
       appState.remove();
+      clearTimeout(midnight);
     };
   }, [refresh]);
 
@@ -58,6 +74,19 @@ export function useDen(): Den {
 /** Outfits the dog owns and what it's wearing. */
 export function useWardrobe(): Wardrobe {
   return useSaveDataQuery(getWardrobe);
+}
+
+const readQuestBoard = () => getQuestBoard();
+
+/** Quest progress and achievements, worked out from saved walks. */
+export function useQuestBoard(): QuestBoard {
+  return useSaveDataQuery(readQuestBoard);
+}
+
+/** Quests and achievements a walk finished (for its recap). */
+export function useWalkQuestRewards(walkId: string): PaidReward[] {
+  const read = useCallback(() => getRewardsForWalk(walkId), [walkId]);
+  return useSaveDataQuery(read);
 }
 
 export function useRareItems(): RareItemRow[] {

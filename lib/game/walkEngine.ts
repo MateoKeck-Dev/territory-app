@@ -186,6 +186,8 @@ export type WalkSummary = {
   visits: TileVisit[];
   marksPassed: number;
   newTiles: number;
+  /** Friends' marks passed (phase 3). Missing on older walks. */
+  sniffs?: number;
   rewards: RewardResult;
   /** Save-data rows to write back: every visited tile gets a fresh mark. */
   tileUpdates: TileState[];
