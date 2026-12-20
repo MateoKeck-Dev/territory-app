@@ -24,31 +24,7 @@ const h = vi.hoisted(() => ({
   stopDelay: null as null | Promise<void>,
 }));
 
-vi.mock('expo-sqlite', async () => {
-  const { DatabaseSync } = await import('node:sqlite');
-  return {
-    openDatabaseSync: () => {
-      const raw = new DatabaseSync(':memory:');
-      const args = (params: unknown[]) => params as (string | number | null)[];
-      return {
-        execSync: (sql: string) => raw.exec(sql),
-        getFirstSync: (sql: string, ...params: unknown[]) => raw.prepare(sql).get(...args(params)) ?? null,
-        getAllSync: (sql: string, ...params: unknown[]) => raw.prepare(sql).all(...args(params)),
-        runSync: (sql: string, ...params: unknown[]) => raw.prepare(sql).run(...args(params)),
-        withTransactionSync: (fn: () => void) => {
-          raw.exec('BEGIN');
-          try {
-            fn();
-            raw.exec('COMMIT');
-          } catch (e) {
-            raw.exec('ROLLBACK');
-            throw e;
-          }
-        },
-      };
-    },
-  };
-});
+vi.mock('expo-sqlite', () => import('../../test/fakeSqlite'));
 
 vi.mock('expo-task-manager', () => ({
   defineTask: (_name: string, body: TaskBody) => {

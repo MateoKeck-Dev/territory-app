@@ -1,7 +1,7 @@
 /**
  * Rare items: the show-off items, earned by exploring new tiles (and,
  * later, achievements). Each id doubles as the item's art file name:
- * assets/items/<id>.png. Nothing can be spent on them yet (phase 1).
+ * assets/items/<id>.png. Each is a den item or an outfit (see lib/den/catalogue.ts), and exclusive store items are paid for by trading rare finds in.
  */
 export const RARE_ITEMS = [
   { id: 'golden-bone', name: 'Golden Bone' },
