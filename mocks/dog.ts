@@ -1,4 +1,4 @@
-import type { EarStyle, OutfitId, TailStyle } from '../lib/assetRegistry';
+import type { EarStyle, TailStyle } from '../lib/assetRegistry';
 
 export type DogMarkings = {
   baseColor: string;
@@ -6,7 +6,6 @@ export type DogMarkings = {
   pattern: 'solid' | 'spots' | 'patch';
   earStyle: EarStyle;
   tailStyle: TailStyle;
-  outfitId: OutfitId;
 };
 
 export type DogProfile = {
@@ -44,7 +43,6 @@ export const mockDog: DogProfile = {
     pattern: 'patch',
     earStyle: 'floppy',
     tailStyle: 'fluffy',
-    outfitId: 'none',
   },
   stats: {
     totalWalks: 14,
