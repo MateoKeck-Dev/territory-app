@@ -164,6 +164,34 @@ describe('walk tracker', () => {
     expect(save.getWallet().bones).toBe(wallet.bones);
   });
 
+  it("sniffs a friend's mark on the route, buzzes, and queues it for the server", async () => {
+    const { tracker, save } = await load();
+    const { tileAt } = await import('../../game/tiles');
+    const t0 = new Date(2026, 11, 18, 8, 0).getTime();
+    vi.setSystemTime(t0);
+    const look = { markings: {}, outfits: {} } as never;
+    save.setFriends([{ dogId: 'rex', dogName: 'Rex', look, photoPath: null }]);
+    const rexTile = tileAt(east(600));
+    save.setFriendMarks([
+      { dogId: 'rex', tile: rexTile, markedAt: t0 - DAY },
+      // A stranger's mark would never be on the phone; an ex-friend's is ignored.
+      { dogId: 'gone', tile: tileAt(east(500)), markedAt: t0 - DAY },
+    ]);
+
+    await tracker.startWalk();
+    const fixes = outAndBack(t0 + 1000);
+    await deliver(fixes);
+    vi.setSystemTime(fixes[fixes.length - 1].timestamp + 1000);
+    const walkId = (await tracker.endWalk())!;
+
+    expect(h.buzzes.some((kinds) => kinds.includes('sniff'))).toBe(true);
+    const summary = save.getWalk(walkId)!.summary!;
+    expect(summary.sniffList?.map((x) => [x.dog, x.tile])).toEqual([['rex', rexTile]]);
+    expect(save.getPendingSniffs(Date.now()).map((x) => x.dog)).toEqual(['rex']);
+    // Sniffing feeds the friend quests and achievements too.
+    expect(save.getRewardsForWalk(walkId).some((r) => r.key.includes('sniffs-1'))).toBe(true);
+  });
+
   it('pays for passing your own marks on the next walk', async () => {
     const { tracker, save } = await load();
     const t0 = new Date(2026, 11, 18, 8, 0).getTime();

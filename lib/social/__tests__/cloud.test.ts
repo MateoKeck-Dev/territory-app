@@ -54,6 +54,11 @@ vi.mock('../../supabase', () => ({ supabase: server.client }));
 import {
   CloudError,
   addFriendByCode,
+  ackSniffBonuses,
+  claimSniffBonuses,
+  fetchFriendMarks,
+  recordSniffs,
+  uploadMarks,
   ensureSignedIn,
   fetchFriendDen,
   fetchFriends,
@@ -164,6 +169,68 @@ describe('talking to the server', () => {
     const err = await fetchFriends().catch((e) => e);
     expect(err).toBeInstanceOf(CloudError);
     expect(err.problem).toBe('offline');
+  });
+});
+
+describe('marks and sniffs on the server', () => {
+  it('shares marks as tile and time only', async () => {
+    server.state.rpc.upload_marks = () => ({ data: 1 });
+    await uploadMarks([{ tile: '8b2a1072b59ffff', markedAt: 123 }]);
+    expect(server.state.calls[0]).toEqual({
+      name: 'upload_marks',
+      args: { p_marks: [{ tile: '8b2a1072b59ffff', marked_at: 123 }] },
+    });
+  });
+
+  it("reads friends' marks and drops anything malformed", async () => {
+    server.state.rpc.friend_marks = () => ({
+      data: [
+        { dog_id: 'rex', tile: '8b2a1072b59ffff', marked_at: '2026-12-18T10:00:00+00:00' },
+        { dog_id: 'rex', tile: 'not-a-tile', marked_at: '2026-12-18T10:00:00+00:00' },
+        { dog_id: 'rex', tile: '8b2a1072b5bffff', marked_at: 'yesterday-ish' },
+        { dog_id: 7, tile: '8b2a1072b59ffff', marked_at: '2026-12-18T10:00:00+00:00' },
+      ],
+    });
+    expect(await fetchFriendMarks()).toEqual([
+      { dogId: 'rex', tile: '8b2a1072b59ffff', markedAt: Date.UTC(2026, 11, 18, 10) },
+    ]);
+  });
+
+  it('sends sniffs and returns what the server settled, with each time', async () => {
+    expect(await recordSniffs([])).toEqual([]);
+    expect(server.state.calls).toEqual([]); // nothing to send, no call
+
+    server.state.rpc.record_sniffs = () => ({
+      data: [
+        { dog: 'rex', tile: 't1', at: 5, outcome: 'paid' },
+        { dog: 'rex', tile: 't2', at: '6', outcome: 'refused' },
+        { dog: null, tile: 't3', at: 7, outcome: 'paid' },
+        { dog: 'rex', tile: 't4', at: 8, outcome: 'maybe' },
+      ],
+    });
+    expect(await recordSniffs([{ dog: 'rex', tile: 't1', at: 5 }])).toEqual([
+      { dog: 'rex', tile: 't1', at: 5, outcome: 'paid' },
+      { dog: 'rex', tile: 't2', at: 6, outcome: 'refused' },
+    ]);
+    expect(server.state.calls[0].args).toEqual({ p_sniffs: [{ dog: 'rex', tile: 't1', at: 5 }] });
+  });
+
+  it('collects bonuses for being sniffed one by one, and says when they are saved', async () => {
+    server.state.rpc.claim_sniff_bonuses = () => ({
+      data: [
+        { id: 11, dog_id: 'rex', dog_name: '  Rex ' },
+        { id: '12', dog_id: 'rex', dog_name: 'Rex' },
+        { id: null, dog_id: 'x', dog_name: 'X' },
+      ],
+    });
+    expect(await claimSniffBonuses()).toEqual([
+      { id: 11, dogId: 'rex', dogName: 'Rex' },
+      { id: 12, dogId: 'rex', dogName: 'Rex' },
+    ]);
+    server.state.rpc.ack_sniff_bonuses = () => ({ data: null });
+    await ackSniffBonuses([]);
+    await ackSniffBonuses([11, 12]);
+    expect(server.state.calls.filter((c) => c.name === 'ack_sniff_bonuses').map((c) => c.args)).toEqual([{ p_ids: [11, 12] }]);
   });
 });
 

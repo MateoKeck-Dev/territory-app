@@ -3,19 +3,36 @@ import { AppState } from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 
 import { useDog } from '../../hooks/useDog';
-import { useDen, useFriends, useWardrobe } from '../../hooks/useSaveData';
-import { forgetFriend, saveFriend, setFriends } from '../storage/saveData';
+import { useDen, useFriends, useRecentWalks, useWardrobe } from '../../hooks/useSaveData';
+import {
+  bonusIdsToAck,
+  forgetFriend,
+  getFriendMarks,
+  getMarksToShare,
+  markBonusesAcked,
+  getPendingSniffs,
+  paySniffs,
+  payWasSniffed,
+  saveFriend,
+  setFriendMarks,
+  setFriends,
+} from '../storage/saveData';
 import {
   CloudError,
+  ackSniffBonuses,
   addFriendByCode,
+  claimSniffBonuses,
+  fetchFriendMarks,
   cloudConfigured,
   ensureSignedIn,
   fetchFriends,
   photoUrls,
+  recordSniffs,
   removeDogPhoto,
   removeFriend as removeFriendOnServer,
   resetFriendCode,
   syncMyDog,
+  uploadMarks,
   uploadDogPhoto,
   type CloudProblem,
   type MyCard,
@@ -56,6 +73,8 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const { equipped } = useWardrobe();
   const { placements } = useDen();
   const friends = useFriends();
+  // A walk just ended: share its marks and send its sniffs.
+  const lastWalkId = useRecentWalks()[0]?.id ?? null;
 
   const [status, setStatus] = useState<SocialStatus>(cloudConfigured ? 'connecting' : 'not-configured');
   const [card, setCard] = useState<MyCard | null>(null);
@@ -78,7 +97,12 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const changes = useRef(0);
 
   useEffect(() => {
-    if (!cloudConfigured) return;
+    if (!cloudConfigured) {
+      // Friends are off in this build: don't keep showing (or sniffing)
+      // friends' marks saved while they were on.
+      if (getFriendMarks().length > 0) setFriendMarks([]);
+      return;
+    }
     let cancelled = false;
     const run = async () => {
       if (cancelled) return;
@@ -102,6 +126,16 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         console.warn('[friends] sync failed:', err instanceof Error ? err.message : err);
         setStatus(err instanceof CloudError && err.problem === 'not-configured' ? 'not-configured' : 'offline');
+        return;
+      }
+      // Separate, so a problem with marks or sniffs doesn't take down
+      // friends and their photos. Whatever didn't settle is tried next time.
+      if (cancelled) return; // a newer sync is queued and will do this
+      try {
+        await syncMarksAndSniffs();
+      } catch (err) {
+        if (cancelled) return;
+        console.warn('[friends] marks and sniffs sync failed:', err instanceof Error ? err.message : err);
       }
     };
     const timer = setTimeout(() => {
@@ -112,7 +146,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(timer);
     };
     // `shared` stands for dog.name, look, den and dog.photoUri.
-  }, [shared, attempt]);
+  }, [shared, attempt, lastWalkId]);
 
   // Try again whenever the app comes back to the front.
   useEffect(() => {
@@ -158,6 +192,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     const friend = await addFriendByCode(code);
     changes.current += 1;
     saveFriend(friend);
+    setAttempt((n) => n + 1); // fetch the new friend's marks now
     return friend;
   }, []);
 
@@ -178,6 +213,30 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     [status, card, photos, refresh, addFriend, removeFriend, newFriendCode],
   );
   return <SocialContext.Provider value={value}>{children}</SocialContext.Provider>;
+}
+
+/**
+ * Shares this dog's marks, fetches friends' marks, sends sniffs from walks
+ * (paying for the ones the server accepts) and collects bonuses for friends
+ * sniffing this dog's marks. Both dogs get BONES_PER_SNIFF per sniff.
+ */
+async function syncMarksAndSniffs(now = Date.now()): Promise<void> {
+  await uploadMarks(getMarksToShare(now));
+  setFriendMarks(await fetchFriendMarks());
+  const pending = getPendingSniffs(now);
+  if (pending.length > 0) paySniffs(pending, await recordSniffs(pending), now);
+  // Bonuses come again until we say they're saved, and each pays once by
+  // its id, so neither a lost reply nor a crash loses or doubles them.
+  await ackSaved();
+  payWasSniffed(await claimSniffBonuses(), now);
+  await ackSaved();
+}
+
+async function ackSaved(): Promise<void> {
+  const ids = bonusIdsToAck();
+  if (ids.length === 0) return;
+  await ackSniffBonuses(ids);
+  markBonusesAcked(ids);
 }
 
 /** Uploads a new photo, or takes a removed one down. */

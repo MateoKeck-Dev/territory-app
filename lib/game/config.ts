@@ -99,3 +99,12 @@ export const AUTO_END_AFTER_STILL_MS = 45 * MINUTE;
 
 /** Minimum time between two buzzes, so a dense street does not buzz nonstop. */
 export const MIN_BUZZ_INTERVAL_MS = 20 * 1000;
+
+/**
+ * Bones for a sniff (passing a friend's mark), paid to both dogs once the
+ * server has checked it. The server also caps sniffs per day.
+ */
+export const BONES_PER_SNIFF = 3;
+
+/** The server only takes sniffs this recent, so older unsent ones are dropped. */
+export const SNIFF_SEND_WITHIN_MS = 2 * DAY;

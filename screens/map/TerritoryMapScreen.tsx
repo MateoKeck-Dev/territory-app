@@ -7,16 +7,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../components/Button';
 import { TerritoryMap } from '../../components/map/TerritoryMap';
 import { WalletBadge } from '../../components/WalletBadge';
-import { useActiveMarks, useActiveWalk, useQuestBoard } from '../../hooks/useSaveData';
+import { useActiveMarks, useActiveWalk, useFriendMarks, useQuestBoard } from '../../hooks/useSaveData';
 import { mapPalette } from '../../lib/map/palette';
 import { useTheme } from '../../lib/theme';
 import type { AppStackParamList } from '../../navigation/types';
 
-/** Full-screen map of this dog's marks, which fade over about a week. */
+/** Full-screen map of this dog's marks and its friends' marks, which fade over about a week. */
 export function TerritoryMapScreen() {
   const { colors, radii, spacing, fontSizes, fontWeights } = useTheme();
   const insets = useSafeAreaInsets();
   const marks = useActiveMarks();
+  const friendMarks = useFriendMarks();
   const activeWalk = useActiveWalk();
   const { targetTile, quests } = useQuestBoard();
   const starOpen = !!targetTile && quests.some((q) => q.quest.id === 'star-tile' && !q.done);
@@ -31,7 +32,7 @@ export function TerritoryMapScreen() {
 
   return (
     <View style={styles.fill}>
-      <TerritoryMap marks={marks} followUser targetTile={starOpen ? targetTile : null} />
+      <TerritoryMap marks={marks} friendMarks={friendMarks} followUser targetTile={starOpen ? targetTile : null} />
 
       <View style={[styles.topBar, { top: spacing.md }]} pointerEvents="box-none">
         <View style={[styles.panel, panel]}>
@@ -42,6 +43,12 @@ export function TerritoryMapScreen() {
             <View style={[styles.swatch, { backgroundColor: mapPalette.mark }]} />
             <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>Your marks fade over a week</Text>
           </View>
+          {friendMarks.length > 0 && (
+            <View style={styles.legendRow}>
+              <View style={[styles.swatch, { backgroundColor: mapPalette.friendMark }]} />
+              <Text style={{ color: colors.textMuted, fontSize: fontSizes.xs }}>Friends' marks: pass one for a sniff</Text>
+            </View>
+          )}
           {starOpen && (
             <View style={styles.legendRow}>
               <View style={[styles.swatch, { backgroundColor: mapPalette.newTile }]} />

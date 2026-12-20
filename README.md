@@ -2,9 +2,98 @@
 
 A walking game for dog owners. Press **Start**, put the phone in your pocket, walk your dog, and press **End** when you get home. Your dog leaves scent marks on the hexagon tiles you walk through. Walking past your own marks again earns bones. Detours into tiles you haven't visited for about a month earn more bones, plus rare items.
 
-Bones and rare finds are spent on the dog's **den**, a flat 2D room you decorate, and on **outfits** the dog wears.
+Bones and rare finds are spent on the dog's **den**, a flat 2D room you decorate, and on **outfits** the dog wears. Dogs become friends by sharing a code; walking past a friend's mark is a **sniff**, and both dogs get bones. Quests and achievements give everyone, short walks included, something to aim for.
 
-This is the Expo (React Native) app. The server, [territory-api](https://github.com/MateoKeck-Dev/territory-api), is not used yet: everything stays on the phone.
+This is the Expo (React Native) app. Walks, routes, bones and the den stay on the phone. Only friends use the server, [territory-api](https://github.com/MateoKeck-Dev/territory-api) on Supabase: see *Set up friends*.
+
+## Phase 3 status: friends, quests and achievements
+
+### What works
+
+Like phases 1 and 2, this is covered by tests, the typecheck and a web preview, but **has not been run on a real phone yet**. The friends half also **has not been run against the real Supabase project**: see *Set up friends* below.
+
+- **The dog's profile** (Home → Profile): a photo of the dog and the dog's name. Tap the name to change it. **There is no owner name anywhere.** The old code that read an owner's first name is deleted.
+  - Photos are cropped square, shrunk to 512 px and re-encoded on the phone before upload. Re-encoding drops the photo's metadata, including where it was taken.
+  - Photos are stored in a private bucket that only friends can read, and shown through links that expire after an hour.
+- **Friends only by code or link** (the **Friends** tab, which replaces the mock Social tab):
+  - Every dog has an 8-character friend code, like `BSCT-7KQ4`. It avoids letters that look alike.
+  - *Share link* sends `territoryapp://friend/BSCT7KQ4`. Opening the link asks before adding anyone.
+  - You can also type a code or paste the whole message.
+  - *New code* stops the old code and links from working. Existing friends stay friends.
+  - Passing a mark or being nearby never makes friends.
+  - The server allows 20 wrong codes an hour, so codes can't be guessed.
+- **Visiting a friend's den**: tap a friend to see their den and their dog in its outfit. It's read-only. Anything from the server that isn't a real item on a free spot is dropped. You can remove a friend from there.
+- **Friends' marks on the map**, in purple, fading over a week like your own. The server only ever sends your friends' marks, never strangers'.
+- **Sniffs.** Walking past a friend's fresh mark is a sniff:
+  - The phone buzzes with its own pattern, and the recap lists who you sniffed.
+  - After the walk, the app sends the sniffs. The server checks that the mark was really there and caps sniffs at 10 a day. **Both dogs get 3 bones per sniff.** You are paid once the server accepts; your friend collects theirs the next time their app syncs and sees "Pepper sniffed Biscuit's marks!" on Home.
+  - Sniffs only count on a walk that counts, and never near where the walk started or ended.
+- **No account needed.** The app signs in as a guest, so friends work straight away. Sign-up in onboarding is now optional. If you sign up later, the email is added to the guest account. Signing back in with it on a new phone isn't built yet, so for now an email doesn't let you recover the dog (see account recovery below).
+- **Works offline and without a server.** Friends are cached on the phone. Sniffs wait up to 2 days to be sent. Both sides of a sniff are safe to retry: a lost reply never loses or doubles bones. With no Supabase config, the Friends tab says friends are off, and the rest of the game works as before.
+- **What friends can see**: your dog's name, photo, look, den and fresh marks. Never your walks, distances, bones or streaks, and never your name.
+- **Quests** (the **Quests** tab, which replaces the mock Challenges tab and its leaderboard):
+  - **Daily:** "Go for a walk" every day (+10 bones), plus two of these: take a detour into a new tile, pass 5 of your own marks, sniff a friend's mark (only if you have friends), or two walks. Each pays +10 to +15 bones.
+  - **Weekly:** "Find the star tile", a specific tile 300–600 m from where you usually walk, drawn as a star on the map (pays a rare find), or 10 new tiles (+40 bones). Plus "Walk on 3 different days" (+40).
+  - **Monthly:** walk on 12 different days, and visit 30 new tiles. Each pays a rare find.
+  - No quest asks for distance: that's left to lifetime badges, so short walks never miss out.
+- **Achievements** (the second Quests tab): 17 lifetime badges, such as *Regular* (walk on 7 days), *Explorer* (250 tiles), *Hello, friend* (first sniff) and *Interior decorator* (10 things in the den). They pay bones or rare finds and are only ever shown to you.
+- **Quests and achievements finished by a walk** show on its recap. Home shows today's quests.
+- **Save data** is now schema version 5. Older phones are upgraded in place.
+
+### Set up friends (one time)
+
+Friends need the Supabase project and the server migration in [territory-api#1](https://github.com/MateoKeck-Dev/territory-api/pull/1):
+
+1. Apply `supabase/migrations/005_friends_marks_sniffs.sql` to the project (the Supabase SQL editor, or `supabase db push`).
+2. In the Supabase dashboard, turn on **anonymous sign-ins** (Authentication → Sign In / Providers).
+3. Put the project's URL and anon key in `.env` as `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Leave them empty to run without friends.
+4. Rebuild the app once (`npx expo run:ios --device` or `run:android`). This adds the photo picker and the friend-link scheme.
+
+To try friend links on a phone without sharing:
+```bash
+npx uri-scheme open territoryapp://friend/ABCD2345 --ios
+```
+
+### Phase 3 decisions to confirm
+
+- **Guest accounts.** Friends need the server to know which dog is which, but the brief doesn't mention accounts. The app makes an anonymous Supabase session so nobody has to sign up. Deleting the app loses the dog, even with an email added, until sign-in on a new phone is built.
+- **Sniff bonus is 3 bones** to each dog, at most 10 sniffs a day per dog. See `BONES_PER_SNIFF` in `lib/game/config.ts` and `max_sniffs_per_day` in the migration.
+- **Daily quests are about variety** and distance is left to badges, as the brief suggested.
+- **Removing a friend** is quiet: the other dog isn't told, and their den just closes.
+
+## What's left before release
+
+- **App Store and Play Store payments.** The money prices are test purchases today: nothing is charged. They need StoreKit and Play Billing (for example through RevenueCat), with receipts checked on the server, and the catalogue's `cashPrice` items set up as products in both stores.
+- **A privacy policy**, and the App Store privacy labels and Play data-safety form. It has to say:
+  - Location is collected in the background during walks.
+  - Routes stay on the phone.
+  - Marks (hexagon tiles and times, never near start or end points) and the dog's name, photo, look and den are shared with friends only.
+  - Mapbox draws the map, so it receives map-tile requests for the areas shown, including past walks' recaps (not the GPS points themselves).
+  - Data can be deleted.
+  
+  The iOS location and photo permission texts should match it.
+- **Delete my data.** An in-app way to delete the dog's card, marks, sniffs and photo from the server, and the account. Both stores require it.
+- **Run it on real phones**, iOS and Android:
+  - a whole walk with the screen locked;
+  - that End really stops location (the location indicator goes away), and that reopening the app mid-walk resumes tracking;
+  - that the top bar fits on a narrow phone (320 pt), even with big bone counts;
+  - the buzz in a pocket;
+  - the map style;
+  - dragging in the den, and that the tray and Done stay reachable while decorating on a short phone (375×667);
+  - selecting den items with VoiceOver and TalkBack (double tap) while decorating;
+  - the store's purchase sheet at the largest text size (trade-ins and buttons reachable by scrolling);
+  - photo picking;
+  - opening friend links;
+  - two phones becoming friends and sniffing each other, including a sync cut off mid-way (airplane mode) and retried, to check each dog is paid exactly once.
+- **Apply migration 005 and turn on anonymous sign-ins** in the real Supabase project (above). Then retire the old public tables listed in territory-api's TODO. `territory_claims` is readable by everyone and the old schema stores full routes and `profiles.first_name`. That goes against the privacy rules.
+- **Universal links** (`https://…/friend/CODE`), so a shared link opens the app or the store page for people who don't have the app yet. Today's `territoryapp://` links only work with the app installed.
+- **Account recovery.** A guest can add an email during onboarding or later from the dog's profile ("Add an email for …"). Signing in with it on a new phone is still missing, so today everyone loses their dog with the phone, email or not.
+- **Tidy unused photos on the server.** The app never deletes a just-uploaded photo when the card update fails (the server may have saved it anyway), and deleting an old photo can fail after the card has moved on. Either way a file can stay in the `dog-photos` bucket with no card pointing at it (nobody else can read it). A scheduled server job should delete files no card points at.
+- **Refuse newer saves.** Once there is more than one released version, the app should refuse to open a save written by a newer version (a higher `user_version` than it knows), rather than misread it. Today it opens any save.
+- **Real art.** Replace the placeholder PNGs (same file names) with the GPT Image art from the *Territory art prompt* doc.
+- **The Play tab** is still mock mini-games from before phase 1. Remove it or build it.
+- **Moderation.** Dog names and photos are seen by friends only, but there is no way to report one yet.
+- **App icon, splash screen, store listing and screenshots.**
 
 ## Phase 2 status: the den, the store and outfits
 
@@ -73,20 +162,9 @@ These need a real phone:
 - that the buzz notification vibrates in a pocket. iOS only vibrates for notifications that make a sound, so the iOS buzz also plays the default sound.
 - how the restyled map looks, and how smooth the hex grid is when panning
 
-### Not built yet (later phases, as planned)
-
-- The **Play** and **Challenges** tabs, and today's challenge on Home, are still mock UI from before phase 1. The den, the store and outfits are built in phase 2.
-- Friends, sniffs (passing a friend's mark), and friend codes. The **Social** tab is mock.
-- Quests and achievements.
-- Accounts and syncing to territory-api. Routes and tiles never leave the phone.
-- App Store payments.
-- **A privacy policy.** The app stores location, so it needs one before release.
-
 ### Decisions to confirm
 
 - **First walk of the day bonus (+15 bones)** is on. The brief lists it as *suggested, not yet confirmed*. To turn it off, set `BONES_FIRST_WALK_OF_DAY = 0` in `lib/game/config.ts`.
-- **The mock Challenges tab has a Leaderboards screen.** This goes against the brief's rule of no public display of how much anyone walks. It's left in place for the quests phase to replace, but it should not ship.
-- **Today's challenge on Home** is a mock "Walk 2 km". The brief suggests daily quests about variety rather than distance.
 - **The privacy zone also covers where walks end** and recent walks' starts, not only the current start. Ending at home would otherwise mark your street.
 
 ## Run it on your phone
@@ -104,7 +182,7 @@ Territory needs a **development build**: background location and Mapbox don't wo
    ```bash
    cp .env.example .env
    ```
-   Then put your token in `.env`: `EXPO_PUBLIC_MAPBOX_TOKEN=pk.…`
+   Then put your token in `.env`: `EXPO_PUBLIC_MAPBOX_TOKEN=pk.…`. For friends, also fill in the two Supabase values (see *Set up friends*). Without them, everything but friends works.
 3. **Install it on the phone over USB.**
    - **iPhone** (needs a Mac with Xcode): turn on Developer Mode on the phone (Settings → Privacy & Security), plug it in, then run the command below. A free Apple ID can sign it, but the app expires after 7 days.
      ```bash
@@ -140,7 +218,7 @@ npm run typecheck
 npm run art
 ```
 
-`npm test` runs the game rules, the map data, the den grid and store rules, and end-to-end tests of the tracker and the den/store save data. Those use Node's built-in SQLite in place of expo-sqlite (`lib/test/fakeSqlite.ts`). `npm run typecheck` runs `tsc`. `npm run art` regenerates the placeholder art and `lib/art/images.ts` (it needs Playwright's Chromium).
+`npm test` runs the game rules, the map data, the den grid and store rules, quests, friend codes and sniffs, and end-to-end tests of the tracker and the save data. The server calls are tested against a stand-in Supabase client. Those use Node's built-in SQLite in place of expo-sqlite (`lib/test/fakeSqlite.ts`). `npm run typecheck` runs `tsc`. `npm run art` regenerates the placeholder art and `lib/art/images.ts` (it needs Playwright's Chromium).
 
 | Where | What |
 | --- | --- |
@@ -156,4 +234,7 @@ npm run art
 | `components/den/DenScene.tsx`, `screens/den/` | The den scene and decorating. |
 | `screens/store/`, `components/store/` | The store, the purchase sheet and the wardrobe. |
 | `components/DogAvatar.tsx` | The dog, drawn from its colours and styles, wearing its outfits. |
+| `lib/quests/`, `screens/quests/` | Quests and achievements. |
+| `lib/social/` | Friends: server calls (`cloud.ts`), checks on friends' data (`friendCards.ts`), the dog photo, and `SocialProvider`, which keeps the dog's card, friends, marks and sniffs in sync. |
+| `screens/friends/` | The Friends tab, adding by link, and visiting a friend's den. |
 | `assets/items/`, `assets/map/`, `assets/den/`, `assets/outfits/` | Art, one file per item. `lib/art/images.ts` lists them (generated). |

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { supabase } from '../supabase';
-import { friendCardFromRow, sanitizeDen, type DogLook, type FriendCard } from './friendCards';
+import { friendCardFromRow, sanitizeDen, sanitizeName, type DogLook, type FriendCard } from './friendCards';
 import type { Placement } from '../den/grid';
 
 /**
@@ -175,4 +175,67 @@ export async function photoUrls(paths: string[]): Promise<Record<string, string>
     if (entry.path && entry.signedUrl) urls[entry.path] = entry.signedUrl;
   }
   return urls;
+}
+
+// --- marks and sniffs ---------------------------------------------------------
+
+/** Shares this dog's fresh marks with its friends. Never marks near home: those were never placed. */
+export async function uploadMarks(marks: { tile: string; markedAt: number }[]): Promise<void> {
+  await rpc('upload_marks', { p_marks: marks.map((m) => ({ tile: m.tile, marked_at: m.markedAt })) });
+}
+
+/** Friends' marks that haven't faded. The server never sends anyone else's. */
+export async function fetchFriendMarks(): Promise<{ dogId: string; tile: string; markedAt: number }[]> {
+  const rows = await rpc<{ dog_id: unknown; tile: unknown; marked_at: unknown }[]>('friend_marks');
+  const marks: { dogId: string; tile: string; markedAt: number }[] = [];
+  for (const r of rows ?? []) {
+    const markedAt = typeof r.marked_at === 'string' ? Date.parse(r.marked_at) : NaN;
+    if (typeof r.dog_id !== 'string' || typeof r.tile !== 'string' || !/^[0-9a-f]{15}$/.test(r.tile)) continue;
+    if (!Number.isFinite(markedAt)) continue;
+    marks.push({ dogId: r.dog_id, tile: r.tile, markedAt });
+  }
+  return marks;
+}
+
+/**
+ * Sends sniffs from walks. Returns the ones the server settled, each with
+ * its time: 'paid' ones count (also when sent before and the reply was
+ * lost), 'refused' ones never will. Others may count on a later try.
+ */
+export async function recordSniffs(
+  sniffs: { dog: string; tile: string; at: number }[],
+): Promise<{ dog: string; tile: string; at: number; outcome: 'paid' | 'refused' }[]> {
+  if (sniffs.length === 0) return [];
+  const rows = await rpc<{ dog: unknown; tile: unknown; at: unknown; outcome: unknown }[]>('record_sniffs', {
+    p_sniffs: sniffs.map((s) => ({ dog: s.dog, tile: s.tile, at: s.at })),
+  });
+  const settled: { dog: string; tile: string; at: number; outcome: 'paid' | 'refused' }[] = [];
+  for (const r of rows ?? []) {
+    const at = typeof r.at === 'string' ? Number(r.at) : r.at;
+    if (typeof r.dog !== 'string' || typeof r.tile !== 'string' || typeof at !== 'number' || !Number.isSafeInteger(at)) continue;
+    if (r.outcome !== 'paid' && r.outcome !== 'refused') continue;
+    settled.push({ dog: r.dog, tile: r.tile, at, outcome: r.outcome });
+  }
+  return settled;
+}
+
+/**
+ * Friends' sniffs of this dog's marks not yet acknowledged, one per sniff.
+ * The server sends them again until ackSniffBonuses, so nothing is lost.
+ */
+export async function claimSniffBonuses(): Promise<{ id: number; dogId: string; dogName: string }[]> {
+  const rows = await rpc<{ id: unknown; dog_id: unknown; dog_name: unknown }[]>('claim_sniff_bonuses');
+  const bonuses: { id: number; dogId: string; dogName: string }[] = [];
+  for (const r of rows ?? []) {
+    const id = typeof r.id === 'string' ? Number(r.id) : r.id;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || typeof r.dog_id !== 'string') continue;
+    bonuses.push({ id, dogId: r.dog_id, dogName: sanitizeName(r.dog_name) });
+  }
+  return bonuses;
+}
+
+/** Tells the server these bonuses are saved on the phone, so it stops sending them. */
+export async function ackSniffBonuses(ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
+  await rpc('ack_sniff_bonuses', { p_ids: ids });
 }

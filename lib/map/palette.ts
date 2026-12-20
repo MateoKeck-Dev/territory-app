@@ -10,6 +10,9 @@ export const mapPalette = {
   mark: '#FF7A45',
   markOutline: '#B84A1C',
   markPassed: '#FFC83D',
+  /** Friends' marks: a cool colour, so they never read as your own. */
+  friendMark: '#8E6CEF',
+  friendMarkOutline: '#5B3FC4',
   newTile: '#4CC38A',
   route: '#3B6FE0',
   routeCasing: '#FFFFFF',

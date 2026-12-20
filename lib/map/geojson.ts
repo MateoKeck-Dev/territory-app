@@ -32,6 +32,25 @@ function centerFeature(tile: TileId, properties: Props): GeoJSON.Feature<GeoJSON
   };
 }
 
+/**
+ * Friends' marks: one hexagon per tile (the freshest friend's mark on it),
+ * fading like your own. Your own marks are drawn on top.
+ */
+export function friendMarksGeoJSON(
+  marks: readonly { tile: TileId; markedAt: number }[],
+  now: number,
+): Polygons {
+  const strongest = new Map<TileId, number>();
+  for (const m of marks) {
+    const strength = markStrength(m.markedAt, now);
+    if (strength > (strongest.get(m.tile) ?? 0)) strongest.set(m.tile, strength);
+  }
+  return {
+    type: 'FeatureCollection',
+    features: [...strongest].map(([tile, strength]) => hexFeature(tile, { strength })),
+  };
+}
+
 /** This dog's marks: a tinted hexagon and a paw, both fading with the mark's strength. */
 export function marksGeoJSON(marks: readonly TileState[], now: number): { tiles: Polygons; paws: Points } {
   const live = marks
