@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import type { RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { Button } from '../../components/Button';
@@ -12,6 +14,7 @@ import { catalogueItem, denItem } from '../../lib/den/catalogue';
 import { freeSpots } from '../../lib/den/grid';
 import { placeItem, removeFromDen, type OwnedInstance } from '../../lib/storage/saveData';
 import { useTheme } from '../../lib/theme';
+import type { HomeStackParamList } from '../../navigation/types';
 
 const SURFACE_NAME = { floor: 'floor', wall: 'wall', shelf: 'shelves' } as const;
 
@@ -20,14 +23,21 @@ const SURFACE_NAME = { floor: 'floor', wall: 'wall', shelf: 'shelves' } as const
  * away, or drag it; tap one of your things below the den to pick it up,
  * then tap a highlighted spot to place it.
  */
-export function DenScreen() {
+export function DenScreen({
+  navigation,
+  route,
+}: {
+  navigation: NativeStackNavigationProp<HomeStackParamList, 'Den'>;
+  route: RouteProp<HomeStackParamList, 'Den'>;
+}) {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { width } = useWindowDimensions();
   const { dog } = useDog();
   const den = useDen();
   const { equipped } = useWardrobe();
 
-  const [editing, setEditing] = useState(false);
+  // Coming from the store with something new: start decorating.
+  const [editing, setEditing] = useState(route.params?.decorate === true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,7 +113,13 @@ export function DenScreen() {
       </View>
 
       {!editing && (
-        <Button label="Decorate" onPress={() => setEditing(true)} />
+        <View style={{ gap: spacing.sm }}>
+          <Button label="Decorate" onPress={() => setEditing(true)} />
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <Button label="Store" variant="secondary" onPress={() => navigation.navigate('Store')} style={{ flex: 1 }} />
+            <Button label="Wardrobe" variant="secondary" onPress={() => navigation.navigate('Wardrobe')} style={{ flex: 1 }} />
+          </View>
+        </View>
       )}
 
       {editing && (

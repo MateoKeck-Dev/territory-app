@@ -1,26 +1,28 @@
-import React, { useState } from 'react';
+import React from 'react';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/Button';
-import { DropRevealSequence } from '../../components/DropRevealSequence';
-import { useGameData } from '../../hooks/GameDataProvider';
-import { rollDrops, type InventoryItem } from '../../mocks/items';
+import { DropRevealSequence, type Drop } from '../../components/DropRevealSequence';
+import { outfitImages } from '../../lib/art/images';
+import { grantWelcomeOutfit } from '../../lib/storage/saveData';
 import type { OnboardingStackParamList } from '../../navigation/types';
+
+/** Every new dog gets this to wear from day one. */
+const WELCOME_OUTFIT = 'blue-bandana';
+
+const GIFT: Drop[] = [
+  { id: WELCOME_OUTFIT, name: 'Blue Bandana', rarity: 'common', image: outfitImages[WELCOME_OUTFIT] },
+];
 
 export function WelcomeGiftScreen({
   navigation,
 }: {
   navigation: NativeStackNavigationProp<OnboardingStackParamList, 'WelcomeGift'>;
 }) {
-  const { addItems } = useGameData();
-  const [drops] = useState<InventoryItem[]>(() => rollDrops(1));
-
   function handleContinue() {
-    addItems(drops);
+    grantWelcomeOutfit(WELCOME_OUTFIT);
     navigation.navigate('SignUp');
   }
 
-  return (
-    <DropRevealSequence drops={drops} footer={<Button label="Continue" onPress={handleContinue} />} />
-  );
+  return <DropRevealSequence drops={GIFT} footer={<Button label="Put it on" onPress={handleContinue} />} />;
 }
