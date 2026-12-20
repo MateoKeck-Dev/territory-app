@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Text } from 'react-native';
+import { Text, AppState } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -12,7 +12,7 @@ import { SocialStackNavigator } from './SocialStackNavigator';
 import type { AppStackParamList, MainTabParamList } from './types';
 import { WalkStackNavigator } from './WalkStackNavigator';
 import { useTheme } from '../lib/theme';
-import { hasActiveWalk, stopStrayTracking } from '../lib/walk/tracker';
+import { endStaleWalk, hasActiveWalk, stopStrayTracking } from '../lib/walk/tracker';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -33,9 +33,26 @@ export function MainTabs() {
   const rootNavigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
 
   // Reopened mid-walk (the walk keeps tracking with the app closed): go back to it.
+  // A walk left running with no movement for a long time ends itself first.
   useEffect(() => {
-    if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
-    else stopStrayTracking().catch(() => {});
+    let cancelled = false;
+    endStaleWalk()
+      .catch((err) => console.warn('[walk] could not check for a forgotten walk:', err))
+      .finally(() => {
+        if (cancelled) return;
+        if (hasActiveWalk()) rootNavigation.navigate('WalkFlow');
+        else stopStrayTracking().catch(() => {});
+      });
+    // Coming back to an app that stayed open in the background: iOS may
+    // have stopped sending locations, so check for a forgotten walk here too.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      endStaleWalk().catch((err) => console.warn('[walk] could not check for a forgotten walk:', err));
+    });
+    return () => {
+      cancelled = true;
+      appState.remove();
+    };
   }, [rootNavigation]);
 
   return (

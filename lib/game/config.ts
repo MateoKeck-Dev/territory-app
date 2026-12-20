@@ -90,5 +90,12 @@ export const MAX_RARE_ITEMS_PER_WALK = 2;
 /** GPS movement smaller than this is treated as standing still (jitter). */
 export const MIN_MOVE_M = 8;
 
+/**
+ * A walk with no movement for this long was almost certainly forgotten
+ * (End never pressed): it ends itself, as of the last time the dog moved,
+ * so tracking doesn't run all day.
+ */
+export const AUTO_END_AFTER_STILL_MS = 45 * MINUTE;
+
 /** Minimum time between two buzzes, so a dense street does not buzz nonstop. */
 export const MIN_BUZZ_INTERVAL_MS = 20 * 1000;
