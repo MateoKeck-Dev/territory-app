@@ -4,12 +4,13 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { CoinBadge } from '../../components/Badges';
 import { DogAvatar } from '../../components/DogAvatar';
 import { ProgressBar } from '../../components/ProgressBar';
 import { ScreenContainer } from '../../components/ScreenContainer';
+import { TerritoryMap } from '../../components/map/TerritoryMap';
+import { WalletBadge } from '../../components/WalletBadge';
+import { useActiveMarks } from '../../hooks/useSaveData';
 import { useChallenges } from '../../hooks/useChallenges';
-import { useCoins } from '../../hooks/useCoins';
 import { useDog } from '../../hooks/useDog';
 import { useInventory } from '../../hooks/useInventory';
 import { useOnboarding } from '../../hooks/useOnboarding';
@@ -23,7 +24,7 @@ export function HomeScreen({
 }) {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { dog } = useDog();
-  const { coins } = useCoins();
+  const marks = useActiveMarks();
   const { items, toggleDisplay } = useInventory();
   const { challenges } = useChallenges();
   const { justOnboarded } = useOnboarding();
@@ -38,7 +39,7 @@ export function HomeScreen({
         <Text style={{ color: colors.text, fontSize: fontSizes.lg, fontWeight: fontWeights.bold }}>
           {APP_NAME}
         </Text>
-        <CoinBadge coins={coins} />
+        <WalletBadge />
       </View>
 
       <Card style={{ backgroundColor: colors.secondary }}>
@@ -48,6 +49,24 @@ export function HomeScreen({
             : `🐕 ${dog.name} is restless — time for a walk?`}
         </Text>
       </Card>
+
+      <Pressable
+        onPress={() => navigation.navigate('Territory')}
+        accessibilityRole="button"
+        accessibilityLabel="Open your territory map"
+        style={[styles.mapCard, { borderRadius: radii.xl, borderColor: colors.border }]}
+      >
+        <View pointerEvents="none" style={styles.mapPreview}>
+          <TerritoryMap marks={marks} />
+        </View>
+        <View style={[styles.mapLabel, { backgroundColor: colors.surface, borderRadius: radii.md }]}>
+          <Text style={{ color: colors.text, fontSize: fontSizes.sm, fontWeight: fontWeights.bold }}>
+            {marks.length === 0
+              ? `${dog.name}'s territory starts on your first walk`
+              : `${dog.name}'s territory · ${marks.length} mark${marks.length === 1 ? '' : 's'}`}
+          </Text>
+        </View>
+      </Pressable>
 
       {todayChallenge && (
         <Card>
@@ -113,4 +132,7 @@ const styles = StyleSheet.create({
   roomItems: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, position: 'absolute', top: 10, left: 10 },
   roomItem: { alignItems: 'center' },
   actionsRow: { flexDirection: 'row', gap: 10 },
+  mapCard: { height: 200, overflow: 'hidden', borderWidth: 1 },
+  mapPreview: { flex: 1 },
+  mapLabel: { position: 'absolute', left: 10, bottom: 10, paddingHorizontal: 10, paddingVertical: 6 },
 });
