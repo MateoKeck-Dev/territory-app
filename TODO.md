@@ -2,14 +2,6 @@
 
 ## Cleanup
 
-- **Delete the pre-UI-shell dead files.** `lib/RootNavigator.tsx`,
-  `lib/WalkFlow.tsx`, `screens/AuthScreen.tsx`, `screens/CreateDogScreen.tsx`,
-  `screens/HomeScreen.tsx`, `screens/LiveWalkScreen.tsx`, and
-  `screens/WalkSummaryScreen.tsx` are superseded by the new navigation/
-  screens and are no longer referenced from anywhere. They're excluded from
-  `tsconfig.json`'s typecheck so they don't break the build, but they should
-  be deleted in a follow-up — a bulk `git rm` was blocked here as a
-  destructive action the agent couldn't push through.
 - **Wire `lib/walkTask.ts` up to the new local-first walk model.** Walks are
   GPS-tracked on-device (background location, same as this file already
   does); the correction is what happens with that data. Distance, active
