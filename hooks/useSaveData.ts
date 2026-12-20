@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+
+import { MARK_LIFETIME_MS } from '../lib/game/config';
+import {
+  getActiveWalk,
+  getMarkedTiles,
+  getRareItems,
+  getRoute,
+  getWalk,
+  getWallet,
+  subscribeToSaveData,
+  type RareItemRow,
+  type RoutePoint,
+  type SavedWalk,
+  type Wallet,
+} from '../lib/storage/saveData';
+import type { TileState } from '../lib/game/marks';
+
+/**
+ * Re-reads `read` whenever save data changes, and whenever the app comes
+ * back to the foreground (the background walk task writes while no
+ * screen is listening).
+ */
+function useSaveDataQuery<T>(read: () => T): T {
+  const [value, setValue] = useState<T>(read);
+  const refresh = useCallback(() => setValue(read()), [read]);
+
+  useEffect(() => {
+    refresh();
+    const unsubscribe = subscribeToSaveData(refresh);
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      unsubscribe();
+      appState.remove();
+    };
+  }, [refresh]);
+
+  return value;
+}
+
+export function useWallet(): Wallet {
+  return useSaveDataQuery(getWallet);
+}
+
+export function useRareItems(): RareItemRow[] {
+  return useSaveDataQuery(getRareItems);
+}
+
+const readActiveMarks = () => getMarkedTiles(Date.now() - MARK_LIFETIME_MS);
+
+/** Tiles with one of this dog's marks that hasn't faded yet. */
+export function useActiveMarks(): TileState[] {
+  return useSaveDataQuery(readActiveMarks);
+}
+
+export function useActiveWalk(): SavedWalk | null {
+  return useSaveDataQuery(getActiveWalk);
+}
+
+/** A finished (or active) walk and its route, for the recap screen. */
+export function useWalk(walkId: string | null): { walk: SavedWalk | null; route: RoutePoint[] } {
+  const read = useCallback(
+    () => (walkId ? { walk: getWalk(walkId), route: getRoute(walkId) } : { walk: null, route: [] }),
+    [walkId],
+  );
+  return useSaveDataQuery(read);
+}
+
+/** Re-renders every `intervalMs` so live walk numbers stay fresh while the screen is on. */
+export function useTicker(intervalMs: number): number {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const id = setInterval(onChange, intervalMs);
+      return () => clearInterval(id);
+    },
+    [intervalMs],
+  );
+  return useSyncExternalStore(subscribe, () => Math.floor(Date.now() / intervalMs));
+}
