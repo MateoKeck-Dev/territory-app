@@ -13,6 +13,8 @@ export type DogProfile = {
   name: string;
   breed: string;
   markings: DogMarkings;
+  /** A photo of the dog, kept in the app's own folder. Friends see it. */
+  photoUri?: string;
   stats: {
     totalWalks: number;
     totalDistanceKm: number;

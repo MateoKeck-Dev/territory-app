@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { DenScreen } from '../screens/den/DenScreen';
 import { DogProfileScreen } from '../screens/home/DogProfileScreen';
+import { SaveAccountScreen } from '../screens/onboarding/SignUpScreen';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { TerritoryMapScreen } from '../screens/map/TerritoryMapScreen';
 import { StoreScreen } from '../screens/store/StoreScreen';
@@ -20,6 +21,7 @@ export function HomeStackNavigator() {
       <Stack.Screen name="DogProfile" component={DogProfileScreen} options={{ headerShown: true, title: 'Dog profile' }} />
       <Stack.Screen name="Store" component={StoreScreen} options={{ headerShown: true, title: 'Store' }} />
       <Stack.Screen name="Wardrobe" component={WardrobeScreen} options={{ headerShown: true, title: 'Wardrobe' }} />
+      <Stack.Screen name="SaveAccount" component={SaveAccountScreen} options={{ headerShown: true, title: 'Save your dog' }} />
     </Stack.Navigator>
   );
 }

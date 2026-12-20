@@ -1,10 +1,31 @@
 import React from 'react';
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, NavigationContainer, type LinkingOptions } from '@react-navigation/native';
 
 import { AppNavigator } from './AppNavigator';
 import { OnboardingNavigator } from './OnboardingNavigator';
 import { useOnboarding } from '../hooks/useOnboarding';
 import { useTheme } from '../lib/theme';
+import type { AppStackParamList } from './types';
+
+/**
+ * Friend links: territoryapp://friend/<code> opens the Friends tab and asks
+ * whether to become friends. They only work once onboarding is done (the
+ * app tree they point into exists then).
+ */
+const linking: LinkingOptions<AppStackParamList> = {
+  prefixes: ['territoryapp://'],
+  config: {
+    screens: {
+      MainTabs: {
+        screens: {
+          Friends: {
+            screens: { AddFriend: 'friend/:code' },
+          },
+        },
+      },
+    },
+  },
+};
 
 /**
  * Top-level navigator: onboarding until completeOnboarding() fires, then
@@ -30,7 +51,7 @@ export function RootNavigator() {
   };
 
   return (
-    <NavigationContainer theme={navigationTheme}>
+    <NavigationContainer theme={navigationTheme} linking={hasOnboarded ? linking : undefined}>
       {hasOnboarded ? <AppNavigator /> : <OnboardingNavigator />}
     </NavigationContainer>
   );

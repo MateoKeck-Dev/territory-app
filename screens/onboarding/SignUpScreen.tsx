@@ -9,13 +9,27 @@ import { prettyAuthError } from '../../lib/authErrors';
 import { supabase } from '../../lib/supabase';
 import { useTheme } from '../../lib/theme';
 import { useDog } from '../../hooks/useDog';
-import type { OnboardingStackParamList } from '../../navigation/types';
+import type { HomeStackParamList, OnboardingStackParamList } from '../../navigation/types';
 
+/** During onboarding: optional, then on to location permission. */
 export function SignUpScreen({
   navigation,
 }: {
   navigation: NativeStackNavigationProp<OnboardingStackParamList, 'SignUp'>;
 }) {
+  return <AccountForm skipLabel="Skip for now" onContinue={() => navigation.navigate('LocationPermission')} />;
+}
+
+/** From the dog's profile, for a guest who skipped it during onboarding. */
+export function SaveAccountScreen({
+  navigation,
+}: {
+  navigation: NativeStackNavigationProp<HomeStackParamList, 'SaveAccount'>;
+}) {
+  return <AccountForm skipLabel="Not now" onContinue={() => navigation.goBack()} />;
+}
+
+function AccountForm({ skipLabel, onContinue }: { skipLabel: string; onContinue: () => void }) {
   const { colors, spacing, radii, fontSizes, fontWeights } = useTheme();
   const { session } = useAuth();
   const { dog } = useDog();
@@ -43,8 +57,22 @@ export function SignUpScreen({
 
     setBusy(true);
     try {
-      // Reusing the existing Supabase auth call — nothing new here, just a
-      // different point in the flow (after the dog, not before it).
+      if (!supabase) {
+        setError("Accounts aren't set up in this build. You can skip this for now.");
+        return;
+      }
+      // A guest account (made so friends work) keeps its dog: add the email
+      // to it instead of making a second account.
+      if (session?.user.is_anonymous) {
+        const { error: updateError } = await supabase.auth.updateUser({ email: trimmedEmail, password });
+        if (updateError) {
+          setError(prettyAuthError(updateError.message));
+          return;
+        }
+        setNotice('Check your email to confirm it. You can keep going for now.');
+        setAccountCreated(true);
+        return;
+      }
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: trimmedEmail,
         password,
@@ -64,15 +92,16 @@ export function SignUpScreen({
     }
   }
 
-  const alreadySignedIn = !!session && !accountCreated;
+  const alreadySignedIn = !!session && !session.user.is_anonymous && !accountCreated;
 
   return (
     <ScreenContainer style={{ gap: spacing.lg }}>
       <Text style={{ color: colors.text, fontSize: fontSizes.xl, fontWeight: fontWeights.bold }}>
-        Save {dog.name}'s profile
+        Add an email for {dog.name}
       </Text>
       <Text style={{ color: colors.textMuted, fontSize: fontSizes.sm }}>
-        Create an account so {dog.name}'s house, finds, and progress aren't lost.
+        Add an email and password to {dog.name}'s account. Signing in with them on a new phone isn't ready yet, so
+        for now they don't bring {dog.name} back if the app is deleted.
       </Text>
 
       {alreadySignedIn ? (
@@ -135,10 +164,10 @@ export function SignUpScreen({
       )}
 
       <Button
-        label="Continue"
+        label={accountCreated || alreadySignedIn ? 'Continue' : skipLabel}
         size="lg"
-        disabled={!accountCreated && !alreadySignedIn}
-        onPress={() => navigation.navigate('LocationPermission')}
+        variant={accountCreated || alreadySignedIn ? undefined : 'secondary'}
+        onPress={onContinue}
       />
     </ScreenContainer>
   );
