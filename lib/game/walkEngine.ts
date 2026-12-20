@@ -47,6 +47,8 @@ export type WalkProgress = {
   /** Distance and time covered above the speed limit, which earn nothing. */
   tooFastDistanceM: number;
   tooFastMs: number;
+  /** Whether the latest stretch was above the speed limit (for the live screen). */
+  lastStretchTooFast: boolean;
   /** First pass through each tile this walk, in the order walked. */
   visits: TileVisit[];
 };
@@ -62,6 +64,7 @@ export function newWalkProgress(startedAt: number): WalkProgress {
     countedDistanceM: 0,
     tooFastDistanceM: 0,
     tooFastMs: 0,
+    lastStretchTooFast: false,
     visits: [],
   };
 }
@@ -117,6 +120,7 @@ export function processFix(
       speedRef: fix,
       tooFastDistanceM: progress.tooFastDistanceM + d,
       tooFastMs: progress.tooFastMs + speedDt,
+      lastStretchTooFast: true,
     };
     return { progress: next, newVisits: [], accepted: true, tooFast: true };
   }
@@ -124,7 +128,7 @@ export function processFix(
   // Not clearly moved yet: keep the distance anchor so standing still
   // doesn't add distance, but slow walking still adds up across fixes.
   if (d < MIN_MOVE_M) {
-    return { ...rejected, progress: { ...progress, start, speedRef: fix } };
+    return { ...rejected, progress: { ...progress, start, speedRef: fix, lastStretchTooFast: false } };
   }
 
   const tiles = d <= MAX_GAP_FILL_M ? tilesBetween(tileAt(last), tileAt(fix)) : [tileAt(fix)];
@@ -134,6 +138,7 @@ export function processFix(
     last: fix,
     speedRef: fix,
     countedDistanceM: progress.countedDistanceM + d,
+    lastStretchTooFast: false,
   };
   const newVisits = visitTiles(next, tiles, fix.t, lookup, privacyCenters);
   return { progress: next, newVisits, accepted: true, tooFast: false };

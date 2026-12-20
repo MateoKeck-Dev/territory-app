@@ -37,7 +37,8 @@ import { buzzFor, clearBuzz, prepareBuzz } from './buzz';
 export const WALK_LOCATION_TASK = 'territory-walk-location-task';
 
 export type StartWalkResult =
-  | { ok: true; walkId: string }
+  /** buzzOff: notifications are off, so a locked phone won't buzz (the walk still counts). */
+  | { ok: true; walkId: string; buzzOff?: boolean }
   | { ok: false; reason: 'location-denied' | 'background-denied' | 'location-off' };
 
 /**
@@ -57,7 +58,12 @@ function enqueue(job: () => Promise<void>): Promise<void> {
 
 async function ingest(locations: Location.LocationObject[]): Promise<void> {
   const walk = getActiveWalk();
-  if (!walk) return;
+  if (!walk) {
+    // Locations are still arriving with no walk to add them to: an earlier
+    // stop must have failed. Try again so the phone stops tracking.
+    await stopTracking();
+    return;
+  }
 
   const savedPrivacyCenters = getPrivacyCenters(walk.startedAt);
   const fixes: Fix[] = locations
@@ -134,7 +140,7 @@ async function startOrResume(): Promise<StartWalkResult> {
   const bg = await Location.requestBackgroundPermissionsAsync();
   if (!bg.granted) return { ok: false, reason: 'background-denied' };
 
-  await prepareBuzz();
+  const buzzOn = await prepareBuzz().catch(() => false);
 
   const now = Date.now();
   const walkId = newWalkId(now);
@@ -147,7 +153,7 @@ async function startOrResume(): Promise<StartWalkResult> {
     deleteWalk(walkId);
     throw err;
   }
-  return { ok: true, walkId };
+  return { ok: true, walkId, buzzOff: !buzzOn };
 }
 
 /** Starts OS location updates if they aren't already running (e.g. after an app restart mid-walk). */
@@ -173,14 +179,26 @@ export async function ensureTracking(): Promise<void> {
   });
 }
 
-async function stopTracking(): Promise<void> {
+/**
+ * Stops OS location updates. A failure is logged, not thrown: the walk is
+ * still ended and saved, and the next batch that arrives without an
+ * active walk retries the stop (see ingest), as does the next app start.
+ */
+async function stopTracking(): Promise<boolean> {
   try {
     if (await Location.hasStartedLocationUpdatesAsync(WALK_LOCATION_TASK)) {
       await Location.stopLocationUpdatesAsync(WALK_LOCATION_TASK);
     }
+    return true;
   } catch (err) {
     console.warn('[walk] could not stop location updates:', err);
+    return false;
   }
+}
+
+/** On app start: stops location updates left running with no walk active. */
+export async function stopStrayTracking(): Promise<void> {
+  if (!getActiveWalk()) await stopTracking();
 }
 
 /**
@@ -195,7 +213,14 @@ export async function endWalk(): Promise<string | null> {
 
   const walk = getActiveWalk();
   if (!walk) return null;
-  return finishWalk(walk, Date.now());
+  try {
+    return finishWalk(walk, Date.now());
+  } catch (err) {
+    // The walk wasn't saved and is still active: keep tracking it so the
+    // walker can press End again without losing the rest of the walk.
+    await ensureTracking().catch((e) => console.warn('[walk] could not resume tracking:', e));
+    throw err;
+  }
 }
 
 function finishWalk(walk: SavedWalk, endedAt: number): string {
